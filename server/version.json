@@ -1,8 +1,8 @@
 {
   "exe": {
-    "version": "1.1.1110",
+    "version": "1.1.1111",
     "filename": "혼종_통합_자동.exe",
-    "sha256": "1353bd2d7d1c9abf8d099e0082f4a30acfcb6e8ab12becff49a36f0c01940788",
+    "sha256": "39a9f6b685dbd9a90dbae1a80ec94f403b6b0e7884525d314b454d00c4a977c7",
     "download_url": "https://raw.githubusercontent.com/kevincom-honjong/aion2-macro-releases/main/exe/%ED%98%BC%EC%A2%85_%ED%86%B5%ED%95%A9_%EC%9E%90%EB%8F%99.exe"
   },
   "images": {
@@ -528,10 +528,10 @@
     "download_url": "https://raw.githubusercontent.com/kevincom-honjong/aion2-macro-releases/main/exe/updater.exe"
   },
   "images_version": "20261129174031",
-  "updated_at": "2026-11-29T17:40:31",
+  "updated_at": "2026-11-29T18:23:21",
   "_note": "이 파일은 GitHub Actions가 자동 관리. exe SHA256과 이미지 해시는 푸시할 때 자동 계산됨.",
   "rental": {
-    "version": "1.1.1110",
+    "version": "1.1.1111",
     "sha256": "944040d56f08ec3dcdaedbb6467e56622886b2f1742f2761c7e16e7e6343eee5",
     "filename": "혼종_렌탈.exe"
   }
