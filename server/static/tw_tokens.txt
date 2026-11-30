@@ -1813,6 +1813,7 @@ max-width:90vw
 max-width:none
 max:0
 max:280000
+max:350000
 max:400000
 max:800000
 max:840

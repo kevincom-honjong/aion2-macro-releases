@@ -11,7 +11,7 @@ import tempfile
 
 from _harness import main as M, ok, run_all, finish   # noqa: E402
 
-MIN_CHECKS = 8
+MIN_CHECKS = 9
 
 
 def _fn(src, name):
@@ -56,6 +56,10 @@ async def t_pw():
        str(g.get("280")) + str(g.get("200")))
     ok("PWF-5 200K 미만·파워 모름은 구간 버튼에서 안 보인다(전체에서만)",
        all(not g[k][i] for k in ("800", "400", "280", "200") for i in (7, 8, 9, 10, 11)), "")
+    js2 = js.split("const V=")[0] + "console.log(JSON.stringify([349999,350000,280000,279999,400000].map(v=>aiPwMatch(v,'280-350'))));"
+    g2, err2 = _node(js2)
+    ok("PWF-8 280K~350K 미만 구간(키 280-350): 280000·349999 포함, 350000·279999·400000 제외 + 280 키와 안 겹친다",
+       g2 == [True, False, True, False, False] and len({b for b in ("800", "400", "280", "280-350", "200")}) == 5 and "k:'280-350'" in src, str(g2) + err2)
     ok("PWF-6 알 수 없는 키는 아무도 통과 못 한다(오타로 전부 보이는 사고 방지)", g.get("zz") == [False] * 13, str(g.get("zz")))
     ok("PWF-7 필터 바가 제목 줄 아래·요약 위에 있고 던전 탭에서만 보인다",
        src.index('id="ai-pw-bar"') > src.index('id="ai-title"') and src.index('id="ai-pw-bar"') < src.index('id="ai-summary"')
