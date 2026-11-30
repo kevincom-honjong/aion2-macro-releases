@@ -11,7 +11,7 @@ import tempfile
 
 from _harness import main as M, ok, run_all, finish   # noqa: E402
 
-MIN_CHECKS = 9
+MIN_CHECKS = 10
 
 
 def _fn(src, name):
@@ -51,15 +51,23 @@ async def t_pw():
     ok("PWF-1 전체: 모름(0·빈값·null·숫자아님) 포함 전부 통과", g.get("") == [True] * 13, str(g.get("")))
     ok("PWF-2 800K 이상: 800000·1500000 만", g.get("800") == [True, False] + [False] * 10 + [True], str(g.get("800")))
     ok("PWF-3 400K~800K 미만: 경계 400000 포함·800000 제외", g.get("400") == [False, True, True] + [False] * 10, str(g.get("400")))
-    ok("PWF-4 280K~400K 미만 / 200K~280K 미만(경계 포함·미만 제외)",
-       g.get("280") == [False, False, False, True, True] + [False] * 8 and g.get("200") == [False] * 5 + [True, True] + [False] * 6,
+    ok("PWF-4 280K~350K 미만 / 200K~280K 미만(경계 포함·미만 제외)",
+       g.get("280") == [False] * 4 + [True] + [False] * 8 and g.get("200") == [False] * 5 + [True, True] + [False] * 6,
        str(g.get("280")) + str(g.get("200")))
     ok("PWF-5 200K 미만·파워 모름은 구간 버튼에서 안 보인다(전체에서만)",
        all(not g[k][i] for k in ("800", "400", "280", "200") for i in (7, 8, 9, 10, 11)), "")
-    js2 = js.split("const V=")[0] + "console.log(JSON.stringify([349999,350000,280000,279999,400000].map(v=>aiPwMatch(v,'280-350'))));"
+    vals2 = [799999, 800000, 399999, 400000, 349999, 350000, 279999, 280000, 200000, 199999]
+    js2 = js.split("const V=")[0] + ("const V2=%s;console.log(JSON.stringify(Object.fromEntries(['800','400','350','280','200'].map(k=>[k,V2.map(v=>aiPwMatch(v,k))]))));" % json.dumps(vals2))
     g2, err2 = _node(js2)
-    ok("PWF-8 280K~350K 미만 구간(키 280-350): 280000·349999 포함, 350000·279999·400000 제외 + 280 키와 안 겹친다",
-       g2 == [True, False, True, False, False] and len({b for b in ("800", "400", "280", "280-350", "200")}) == 5 and "k:'280-350'" in src, str(g2) + err2)
+    g2 = g2 or {}
+    # 값 순서: 799999 800000 399999 400000 349999 350000 279999 280000 200000 199999
+    ok("PWF-8 다섯 구간 경계(349999/350000/399999/400000 …): 200~280·280~350·350~400·400~800·800+",
+       g2.get("800") == [False, True] + [False] * 8 and g2.get("400") == [True, False, False, True] + [False] * 6
+       and g2.get("350") == [False, False, True, False, False, True] + [False] * 4
+       and g2.get("280") == [False] * 4 + [True, False, False, True, False, False]
+       and g2.get("200") == [False] * 6 + [True, False, True, False], str(g2) + err2)
+    ok("PWF-9 겹치지 않는다(경계값마다 구간 1개 이하) · 키 5개 · 옛 280~400 구간 없음",
+       all(sum(g2[k][i] for k in g2) <= 1 for i in range(len(vals2))) and len(g2) == 5 and "max:400000, ko:'280K~400K'" not in src, str(g2))
     ok("PWF-6 알 수 없는 키는 아무도 통과 못 한다(오타로 전부 보이는 사고 방지)", g.get("zz") == [False] * 13, str(g.get("zz")))
     ok("PWF-7 필터 바가 제목 줄 아래·요약 위에 있고 던전 탭에서만 보인다",
        src.index('id="ai-pw-bar"') > src.index('id="ai-title"') and src.index('id="ai-pw-bar"') < src.index('id="ai-summary"')

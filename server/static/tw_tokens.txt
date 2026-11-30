@@ -1854,6 +1854,7 @@ min-width:640px
 min-width:auto
 min:200000
 min:280000
+min:350000
 min:400000
 min:800000
 min_mins
