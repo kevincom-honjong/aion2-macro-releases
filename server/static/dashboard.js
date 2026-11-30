@@ -4112,10 +4112,10 @@ let aiDone = { day: '', keys: [] };
 //   파워 모름(0)·200K 미만은 «전체»에서만 보인다. 같은 버튼을 다시 누르면 해제.
 const AI_PW_BANDS = [
   {k:'800', min:800000, max:Infinity, ko:'800K 이상', vi:'≥800K'},
-  {k:'400', min:400000, max:800000, ko:'400K~800K', vi:'400K~800K'},
-  {k:'350', min:350000, max:400000, ko:'350K~400K', vi:'350K~400K'},
-  {k:'280', min:280000, max:350000, ko:'280K~350K', vi:'280K~350K'},   // ★2026-11-30 정정★ 옛 키 '280'(280~400) 저장값은 이 구간으로 읽힌다 — 멈춘 필터 없음
-  {k:'200', min:200000, max:280000, ko:'200K~280K', vi:'200K~280K'},
+  {k:'400', min:400000, max:800000, ko:'800K~400K', vi:'800K~400K'},
+  {k:'350', min:350000, max:400000, ko:'400K~350K', vi:'400K~350K'},
+  {k:'280', min:280000, max:350000, ko:'350K~280K', vi:'350K~280K'},   // ★2026-11-30 정정★ 옛 키 '280'(280~400) 저장값은 이 구간으로 읽힌다 — 멈춘 필터 없음
+  {k:'200', min:200000, max:280000, ko:'280K~200K', vi:'280K~200K'},
 ];
 let aiPwFilter = '';
 try { const _pf = localStorage.getItem('aiPwFilter') || ''; if (AI_PW_BANDS.some(b => b.k === _pf)) aiPwFilter = _pf; } catch(e) {}
@@ -4835,10 +4835,12 @@ function renderAiPlan(){
     if (aiFilter !== 'dg') { pwBar.classList.add('hidden'); pwBar.innerHTML = ''; }
     else {
       pwBar.classList.remove('hidden');
-      const onC = 'text-xs px-2.5 py-1 rounded font-bold bg-fuchsia-700 text-white';
-      const offC = 'text-xs px-2.5 py-1 rounded font-bold bg-gray-700 text-gray-300 hover:bg-gray-600';
-      pwBar.innerHTML = `<button data-pw="" onclick="setAiPw('')" class="${aiPwFilter===''?onC:offC}">${aiLang==='ko'?'전체':'Tất cả'}</button>`
-        + AI_PW_BANDS.map(b => `<button data-pw="${b.k}" onclick="setAiPw('${b.k}')" class="${aiPwFilter===b.k?onC:offC}">${aiLang==='ko'?b.ko:b.vi}</button>`).join('');
+      // ★한 줄·같은 폭·높은 순(2026-11-30 주인님 «가시성»)★ — 선택된 버튼은 테두리+밝은 색으로 한눈에
+      const cellW = 'display:inline-block;flex:none;min-width:6.2rem;text-align:center;';
+      const onC = 'text-xs px-2.5 py-1 rounded font-bold bg-fuchsia-600 text-white ring-2 ring-fuchsia-300';
+      const offC = 'text-xs px-2.5 py-1 rounded font-bold bg-gray-700 text-gray-400 hover:bg-gray-600';
+      pwBar.innerHTML = `<button data-pw="" style="${cellW}" onclick="setAiPw('')" class="${aiPwFilter===''?onC:offC}">${aiLang==='ko'?'전체':'Tất cả'}</button>`
+        + AI_PW_BANDS.map(b => `<button data-pw="${b.k}" style="${cellW}" onclick="setAiPw('${b.k}')" class="${aiPwFilter===b.k?onC:offC}">${aiLang==='ko'?b.ko:b.vi}</button>`).join('');
     }
   }
   // ★사냥 탭은 state(실시간 카드)를 보므로 여기서 갈라 나간다★

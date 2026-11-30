@@ -493,6 +493,7 @@ bg-emerald-800/70
 bg-emerald-900/60
 bg-fuchsia-500
 bg-fuchsia-500/20
+bg-fuchsia-600
 bg-fuchsia-700
 bg-fx
 bg-gradient-to-r
@@ -1232,6 +1233,7 @@ flex-1
 flex-col
 flex-direction:column
 flex-wrap
+flex-wrap:nowrap
 flex-wrap:wrap
 flex:0
 flex:1
@@ -1850,6 +1852,7 @@ min-width:19px
 min-width:280px
 min-width:36px
 min-width:5.5rem
+min-width:6.2rem
 min-width:640px
 min-width:auto
 min:200000
@@ -2050,6 +2053,7 @@ overflow-x-auto::-webkit-scrollbar
 overflow-x-auto::-webkit-scrollbar-thumb
 overflow-x-auto::-webkit-scrollbar-thumb:hover
 overflow-x-auto::-webkit-scrollbar-track
+overflow-x:auto
 overflow-y-auto
 overflow-y:auto
 overflow:hidden
@@ -2398,6 +2402,8 @@ right:15px
 right:22px
 right:6%
 right:6px
+ring-2
+ring-fuchsia-300
 rm.logs.map
 root
 rot

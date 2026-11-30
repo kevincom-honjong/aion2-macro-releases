@@ -11,7 +11,7 @@ import tempfile
 
 from _harness import main as M, ok, run_all, finish   # noqa: E402
 
-MIN_CHECKS = 10
+MIN_CHECKS = 12
 
 
 def _fn(src, name):
@@ -68,6 +68,19 @@ async def t_pw():
        and g2.get("200") == [False] * 6 + [True, False, True, False], str(g2) + err2)
     ok("PWF-9 겹치지 않는다(경계값마다 구간 1개 이하) · 키 5개 · 옛 280~400 구간 없음",
        all(sum(g2[k][i] for k in g2) <= 1 for i in range(len(vals2))) and len(g2) == 5 and "max:400000, ko:'280K~400K'" not in src, str(g2))
+    jsb = src[i:j] + chr(10) + "console.log(JSON.stringify(AI_PW_BANDS.map(b=>({k:b.k,min:b.min,ko:b.ko,vi:b.vi}))));"
+    bands, errb = _node(jsb)
+    bands = bands or []
+    mins = [b["min"] for b in bands]
+    import re as _re
+    def _hi_lo(lbl):
+        m = _re.match(r"^(\d+)K~(\d+)K$", lbl)
+        return bool(m) and int(m.group(1)) > int(m.group(2))
+    ok("PWF-10 ★버튼 순서 높은→낮은(800→400→350→280→200)·라벨도 «높은~낮은» 순서(ko·vi)★",
+       mins == sorted(mins, reverse=True) and [b["k"] for b in bands] == ["800", "400", "350", "280", "200"]
+       and all(_hi_lo(b["ko"]) and _hi_lo(b["vi"]) for b in bands[1:]) and bands[0]["ko"] == "800K 이상", str(bands) + errb)
+    ok("PWF-11 버튼 한 줄(nowrap)·같은 폭(min-width)·선택 강조(ring)",
+       "flex-wrap:nowrap" in src and "min-width:6.2rem" in src and "ring-2" in src, "")
     ok("PWF-6 알 수 없는 키는 아무도 통과 못 한다(오타로 전부 보이는 사고 방지)", g.get("zz") == [False] * 13, str(g.get("zz")))
     ok("PWF-7 필터 바가 제목 줄 아래·요약 위에 있고 던전 탭에서만 보인다",
        src.index('id="ai-pw-bar"') > src.index('id="ai-title"') and src.index('id="ai-pw-bar"') < src.index('id="ai-summary"')
