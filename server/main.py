@@ -4304,7 +4304,11 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
   #char-table-wrap > .overflow-x-auto::-webkit-scrollbar-thumb:hover{background:#46567a}
 
   /* ── 머리줄: 잉크 배경 + 실제로 붙는 sticky ── */
+  /* ★머리줄은 항상 한 줄(2026-11-30 주인님: 돋보기 75% 에서 머리가 세로로 쌓임)★ — 칸 줄바꿈 금지·table-row 고정, 넘치면 가로 스크롤 */
+  #char-table-wrap table{table-layout:auto;min-width:max-content}
+  #char-table-wrap thead tr{display:table-row}
   #char-table-wrap thead th{
+    display:table-cell;white-space:nowrap;vertical-align:middle;height:auto;
     position:sticky;top:0;z-index:4;
     background:#0b1018!important;color:var(--dk-t2)!important;
     font-weight:600;letter-spacing:.05em;
@@ -4776,7 +4780,7 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
     </div>
     <div id="char-table-wrap" class="hidden">
       <div class="flex gap-2 mb-3">
-        <input id="char-filter" type="text" placeholder="PC번호 / 이름 검색..."
+        <input id="char-filter" type="text" autocomplete="off" placeholder="PC번호 / 이름 검색..."
           class="bg-gray-800 border border-gray-700 rounded px-3 py-1.5 text-sm text-gray-200 w-64 focus:outline-none focus:border-indigo-500"
           oninput="filterCharTable()">
       </div>
@@ -4789,7 +4793,7 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
       </style>
       <div class="overflow-x-auto">
         <table class="w-full text-left whitespace-nowrap">
-          <thead class="text-xs text-gray-400 uppercase bg-gray-800/80 sticky top-0">
+          <thead class="text-xs text-gray-400 uppercase bg-gray-800/80">
             <tr>
               <th class="px-3 py-2 text-center w-8">✓</th>
               <th class="px-3 py-2 cursor-pointer hover:text-white" onclick="sortCharTable('slot')"># ⇅</th>
@@ -10678,7 +10682,10 @@ function isRowRed(r){
   return oddFull || dailyFull || nmTicketFull(r.nightmare_ticket) || r.awakening_ticket >= AWAKEN_MAX || sancFull || extFull;
 }
 function renderCharTable() {
-  const filter = (document.getElementById('char-filter')?.value || '').toLowerCase();
+  // ★검색칸에 글자 «null»(2026-11-30 주인님 스샷)★ — 브라우저 자동완성·복원이 문자열 null 을 넣어 두면 표가 «null» 로 거른다. 비운다.
+  const _cf = document.getElementById('char-filter');
+  if (_cf && (_cf.value === 'null' || _cf.value === 'undefined')) _cf.value = '';
+  const filter = (_cf?.value || '').toLowerCase();
   let rows = charTableData;
   if (filter) {
     rows = rows.filter(r => (r.pc_id||'').toLowerCase().includes(filter) || (r.name||'').toLowerCase().includes(filter));
@@ -10843,6 +10850,7 @@ function renderCharTable() {
       <th class="px-3 py-1 text-center">아르카나</th>
       <th class="px-3 py-1 text-center">장비</th>
       <th class="px-3 py-1 text-right">각인키나</th>
+      <th class="px-3 py-1 text-right">강화석</th>
       <th class="px-3 py-1 text-right">거래키나</th>
       <th class="px-3 py-1 text-right">창고키나</th>
       <th class="px-3 py-1 text-center">어비스</th>

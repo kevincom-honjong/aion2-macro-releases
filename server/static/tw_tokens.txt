@@ -1074,6 +1074,8 @@ display:inline-block
 display:inline-flex
 display:none
 display:none!important
+display:table-cell
+display:table-row
 div
 div.overflow-x-auto
 divide-gray-800
@@ -1431,6 +1433,7 @@ height:60vh
 height:85%
 height:86px
 height:9px
+height:auto
 height:var
 held
 held.daily_progress
@@ -1857,6 +1860,7 @@ min-width:5.5rem
 min-width:6.2rem
 min-width:640px
 min-width:auto
+min-width:max-content
 min:200000
 min:280000
 min:350000
@@ -2696,6 +2700,7 @@ t.title
 t.warn.join
 t.warn.length
 table
+table-layout:auto
 table-layout:fixed
 tabs
 tabular-nums

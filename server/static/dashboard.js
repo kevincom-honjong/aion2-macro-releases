@@ -5512,7 +5512,10 @@ function isRowRed(r){
   return oddFull || dailyFull || nmTicketFull(r.nightmare_ticket) || r.awakening_ticket >= AWAKEN_MAX || sancFull || extFull;
 }
 function renderCharTable() {
-  const filter = (document.getElementById('char-filter')?.value || '').toLowerCase();
+  // ★검색칸에 글자 «null»(2026-11-30 주인님 스샷)★ — 브라우저 자동완성·복원이 문자열 null 을 넣어 두면 표가 «null» 로 거른다. 비운다.
+  const _cf = document.getElementById('char-filter');
+  if (_cf && (_cf.value === 'null' || _cf.value === 'undefined')) _cf.value = '';
+  const filter = (_cf?.value || '').toLowerCase();
   let rows = charTableData;
   if (filter) {
     rows = rows.filter(r => (r.pc_id||'').toLowerCase().includes(filter) || (r.name||'').toLowerCase().includes(filter));
@@ -5677,6 +5680,7 @@ function renderCharTable() {
       <th class="px-3 py-1 text-center">아르카나</th>
       <th class="px-3 py-1 text-center">장비</th>
       <th class="px-3 py-1 text-right">각인키나</th>
+      <th class="px-3 py-1 text-right">강화석</th>
       <th class="px-3 py-1 text-right">거래키나</th>
       <th class="px-3 py-1 text-right">창고키나</th>
       <th class="px-3 py-1 text-center">어비스</th>
