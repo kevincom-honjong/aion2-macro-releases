@@ -1183,6 +1183,8 @@ empty
 enabled
 energy
 engine
+enh_inject
+enh_stone
 enrich_cmd_args
 eok
 equip
@@ -2293,6 +2295,8 @@ r.corridor_full
 r.corridor_progress
 r.daily_ticket
 r.em
+r.enh_stone
+r.enh_stone_at
 r.equip_image
 r.extract_level
 r.gakin_kina

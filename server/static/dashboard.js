@@ -4230,6 +4230,17 @@ function aiClsHtml(v){
 }
 // 칸 폭 한 곳(각 칸이 flex 에서 줄어들지 않게 flex:none) — 값 길이가 달라도 다음 칸 시작 x 가 같다
 function aiCell(w){ return `display:inline-block;flex:none;width:${w}`; }
+// ★강화석(2026-11-30 주인님 「강화석 정보가 나오는데는 따로없네」)★ — 매크로 enh_inject 가 싣는 enh_stone(정수)·enh_stone_at(UTC).
+//   키 없음 = 모름 → «—»(0 이 아니다). 읽은 지 2일이 넘으면 흐리게 + 나이 표시(매크로의 일일던전 고르기도 2일 지난 값은 무시한다).
+function enhStoneHtml(r){
+  const n = (r && r.enh_stone != null && r.enh_stone !== '') ? Number(r.enh_stone) : NaN;
+  if (!isFinite(n)) return '<span class="text-gray-600">—</span>';
+  const t = r.enh_stone_at ? Date.parse(String(r.enh_stone_at).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(String(r.enh_stone_at)) ? '' : 'Z')) : NaN;
+  const ageD = isFinite(t) ? (Date.now() - t) / 86400000 : NaN;
+  const old = isFinite(ageD) && ageD > 2;
+  const tip = isFinite(ageD) ? ` title="읽은 지 ${ageD < 1 ? Math.max(0, Math.round(ageD * 24)) + '시간' : Math.floor(ageD) + '일'} 전"` : '';
+  return `<span class="${old ? 'text-gray-500' : 'text-sky-300'}" style="${old ? 'opacity:.55' : ''}"${tip}>${n.toLocaleString()}${old ? ' ·' + Math.floor(ageD) + '일' : ''}</span>`;
+}
 function aiGakinTxt(v){ const n = Number(v); return (v === '' || v == null || !isFinite(n) || n <= 0) ? '모름' : n.toLocaleString(); }
 // ★PC 번호순(2026-11-23 주인님)★ — PC-01, 02 … 숫자순, 같은 PC 안에서는 본카드 → b → c → d. 모르는 이름은 맨 뒤(이름순).
 function aiPcOrder(pc){
@@ -5508,7 +5519,8 @@ function renderCharTable() {
   }
   const {key, asc} = charTableSort;
   rows.sort((a, b) => {
-    let va = a[key] ?? '', vb = b[key] ?? '';
+    const _nil = key === 'enh_stone' ? -1 : '';   // 강화석 모름(null)은 숫자 정렬에서 맨 아래
+    let va = a[key] ?? _nil, vb = b[key] ?? _nil;
     if (typeof va === 'number' && typeof vb === 'number') return asc ? va - vb : vb - va;
     va = String(va).toLowerCase(); vb = String(vb).toLowerCase();
     return asc ? va.localeCompare(vb) : vb.localeCompare(va);
@@ -5581,6 +5593,7 @@ function renderCharTable() {
       <td class="px-3 py-1.5 text-center">${arcanaLink}</td>
       <td class="px-3 py-1.5 text-center">${equipLink}</td>
       <td class="px-3 py-1.5 text-right text-emerald-400">${gakin}</td>
+      <td class="px-3 py-1.5 text-right">${enhStoneHtml(r)}</td>
       <td class="px-3 py-1.5 text-right text-orange-400">${trade}</td>
       <td class="px-3 py-1.5 text-right text-yellow-300 font-medium">${kina}</td>
       <td class="px-3 py-1.5 text-center ${isAbyssZeroRed(r) ? 'font-bold' : 'text-fuchsia-300'}"${isAbyssZeroRed(r) ? ' style="color:#f87171"' : ''}>${esc(displayAbyssTime(r))}</td>
@@ -5611,7 +5624,7 @@ function renderCharTable() {
     const pcKinaRaw = pcRows[0]?.total_kina;
     const kinaTag = pcKinaRaw ? ` <span class="text-yellow-300 text-xs font-normal ml-1">₭${Number(pcKinaRaw).toLocaleString()}</span>` : '';
     html += `<tr class="bg-gray-700/80 cursor-pointer" onclick="togglePcGroup('${pc}')">
-      <td colspan="23" class="px-3 py-2 font-bold text-gray-100"><!-- ★colspan=컬럼 수와 동기★ 회랑 열 추가 때 22 그대로라 마지막 열 위가 빈칸(사용자: "회랑 위에 아무것도 없고 짤려있다") -->
+      <td colspan="24" class="px-3 py-2 font-bold text-gray-100"><!-- ★colspan=컬럼 수와 동기★ 회랑 열 추가 때 22 그대로라 마지막 열 위가 빈칸(사용자: "회랑 위에 아무것도 없고 짤려있다") -->
         <div class="flex items-center gap-2">
           <span id="pc-arrow-${pc}">▶</span>
           <!-- ★PC 이름도 같이 키운다 (2026-08-22 주인님 지시)★
