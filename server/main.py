@@ -9417,6 +9417,12 @@ function aiPcOrder(pc){
   const m = /^PC-(\d+)([a-z]?)$/i.exec(String(pc || ''));
   return m ? [Number(m[1]), m[2] ? m[2].toLowerCase().charCodeAt(0) - 96 : 0] : [1e9, 0];
 }
+// ★성역 «안 쓴 티켓»(꽉참) 판정 한 곳(2026-12-01 주인님 「성역 1/1 은 빨간색」, §A12)★ — 캐릭터 표·그룹 뱃지·AI 모달이 같은 규칙.
+//   `N/M` 과 보너스형 `N(+K)/M` 모두 첫 수 N ≥ 분모 M 이면 꽉참. 장비전투력 2700 미만은 성역 대상이 아니라 제외(기존 규칙).
+function sancIsFull(sanc, gearPower){
+  const m = (sanc && sanc !== '–') ? String(sanc).match(/(\d+).*\/(\d+)/) : null;
+  return !!m && Number(gearPower) >= 2700 && parseInt(m[2]) > 0 && parseInt(m[1]) >= parseInt(m[2]);
+}
 function aiSancTxt(v){ const t = String(v == null ? '' : v).trim(); return t ? t : '?'; }
 function aiCountFmt(v, limit){
   if (v === '' || v == null) return {txt:'—', color:'#9ca3af'};
@@ -9587,7 +9593,7 @@ function aiBuildPlan(){
     if (_cq !== '' && _cq != null && _t >= acc[pc]._cqT) { acc[pc].cq = _cq; acc[pc]._cqT = _t; }
     if (_tr !== '' && _tr != null && _t >= acc[pc]._trT) { acc[pc].tr = _tr; acc[pc]._trT = _t; }
     acc[pc].chars.push({slot:r.slot, name:r.name||'', pw:Number(r.power_power)||0,
-                        daily:oe.daily, bonus:oe.bonus, sanc:r.sanctuary, gk:r.gakin_kina, cls:r.char_class});
+                        daily:oe.daily, bonus:oe.bonus, sanc:r.sanctuary, gk:r.gakin_kina, cls:r.char_class, gp:r.gear_power});
   });
   const out = [];
   Object.values(acc).forEach(a => {
@@ -10064,12 +10070,13 @@ function renderAiPlan(){
         <span class="text-xs text-gray-500" style="${aiCell('2.2rem')}">${T.slot}${esc(c.slot)}</span>
         <span class="text-sm font-bold text-gray-100 truncate" style="${aiCell('7rem')};${done?'text-decoration:line-through':''}">${esc(c.name)}</span>
         ${aiClsHtml(c.cls)}<span class="text-xs text-gray-400" style="${aiCell('6.5rem')}">${T.power} <b style="color:${aiPowerK(c.pw).color};display:inline-block;width:2.8rem;text-align:right;font-variant-numeric:tabular-nums">${aiPowerK(c.pw).txt}</b></span>
-        <span class="text-xs text-gray-400" style="${aiCell('8rem')};font-variant-numeric:tabular-nums">${T.energy} ${aiEnergyFull(c.daily, a.max)
+        <span class="text-xs text-gray-400" style="${aiCell('13rem')};font-variant-numeric:tabular-nums">${T.energy} ${aiEnergyFull(c.daily, a.max)
           ? `<b style="color:#2563eb;font-weight:800" data-full="1">${c.daily}/${a.max}</b>`
-          : `<b class="text-cyan-300">${c.daily}</b>/${a.max}`}</span>
-        <span class="text-xs text-gray-400" style="${aiCell('6.5rem')}">${T.sanc} <b class="text-amber-200">${esc(aiSancTxt(c.sanc))}</b></span>
+          : `<b class="text-cyan-300">${c.daily}</b>/${a.max}`}${c.bonus > 0 ? ` <span class="text-gray-500" data-bonus="1">(+${c.bonus.toLocaleString()})</span>` : ''}</span>
+        <span class="text-xs text-gray-400" style="${aiCell('6.5rem')}">${T.sanc} ${sancIsFull(c.sanc, c.gp)
+          ? `<b style="color:#f87171;font-weight:800" data-sanc-full="1">${esc(aiSancTxt(c.sanc))}</b>`
+          : `<b class="text-amber-200">${esc(aiSancTxt(c.sanc))}</b>`}</span>
         <span class="text-xs text-gray-400" style="${aiCell('9rem')};font-variant-numeric:tabular-nums">${T.gakin} <b class="text-emerald-400">${esc(aiGakinTxt(c.gk))}</b></span>
-        <span class="text-xs text-gray-500">(${T.bonus} +${c.bonus.toLocaleString()})</span>
       </div>`;
     });
     h += `</div>`;
@@ -10675,9 +10682,7 @@ function isRowRed(r){
   const odd = r.odd_energy || '–', daily = r.daily_ticket || '–', sanc = r.sanctuary || '–', ext = r.extract_level || '–';
   const oddFull = (odd !== '–' ? parseInt(odd) : 0) >= 840;
   const dailyFull = (daily !== '–' ? parseInt(daily) : 0) >= 14;
-  const sp = sanc !== '–' ? String(sanc).match(/(\d+).*\/(\d+)/) : null;
-  const sFirst = sp ? parseInt(sp[1]) : 0, sMax = sp ? parseInt(sp[2]) : 0;
-  const sancFull = r.gear_power >= 2700 && sMax > 0 && sFirst >= sMax;
+  const sancFull = sancIsFull(sanc, r.gear_power);
   const extFull = String(ext).includes('입문') && String(ext).includes('50');
   return oddFull || dailyFull || nmTicketFull(r.nightmare_ticket) || r.awakening_ticket >= AWAKEN_MAX || sancFull || extFull;
 }
@@ -10737,10 +10742,7 @@ function renderCharTable() {
     const dailyFull = dailyNum >= 14;
     const nmFull = nmTicketFull(r.nightmare_ticket), nmWarn = nmTicketWarn(r.nightmare_ticket);
     const awFull = r.awakening_ticket >= AWAKEN_MAX;
-    const sancParts = sanc !== '–' ? sanc.match(/(\d+).*\/(\d+)/) : null;
-    const sancFirst = sancParts ? parseInt(sancParts[1]) : 0;
-    const sancMax = sancParts ? parseInt(sancParts[2]) : 0;
-    const sancFull = r.gear_power >= 2700 && sancMax > 0 && sancFirst >= sancMax;
+    const sancFull = sancIsFull(sanc, r.gear_power);
     const extFull = ext.includes('입문') && ext.includes('50');
     const hasRed = isRowRed(r);   // ★B-JS10★ 그룹 뱃지와 같은 판정
     const bg = hasRed ? 'bg-red-950/40' : (i % 2 === 0 ? 'bg-gray-900' : 'bg-gray-800/50');

@@ -647,7 +647,11 @@
   #char-table-wrap > .overflow-x-auto::-webkit-scrollbar-thumb:hover{background:#46567a}
 
   /* ── 머리줄: 잉크 배경 + 실제로 붙는 sticky ── */
+  /* ★머리줄은 항상 한 줄(2026-11-30 주인님: 돋보기 75% 에서 머리가 세로로 쌓임)★ — 칸 줄바꿈 금지·table-row 고정, 넘치면 가로 스크롤 */
+  #char-table-wrap table{table-layout:auto;min-width:max-content}
+  #char-table-wrap thead tr{display:table-row}
   #char-table-wrap thead th{
+    display:table-cell;white-space:nowrap;vertical-align:middle;height:auto;
     position:sticky;top:0;z-index:4;
     background:#0b1018!important;color:var(--dk-t2)!important;
     font-weight:600;letter-spacing:.05em;

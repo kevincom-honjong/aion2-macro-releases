@@ -387,7 +387,7 @@ console.log(JSON.stringify(o));
     ok("JS3-g 카드 메뉴 머리 macro_version·계정번호에 <img 주입 없음", "<img" not in o["menu"], o["menu"][:160])
 
 
-_CT_FUNCS = ("esc", "escAttr", "isAcctSuf", "baseId", "nmTicketText", "nmTicketFull", "nmTicketWarn", "collectedAtDate",
+_CT_FUNCS = ("esc", "sancIsFull", "escAttr", "isAcctSuf", "baseId", "nmTicketText", "nmTicketFull", "nmTicketWarn", "collectedAtDate",
              "lastDailyReset", "lastWeeklyReset", "isBeforeReset", "isSurfaceZero", "displayAbyssTime", "isAbyssZeroRed",
              "enhStoneHtml", "renderCharTable")
 
