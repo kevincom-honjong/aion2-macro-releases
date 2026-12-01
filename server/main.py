@@ -20196,3 +20196,7 @@ _ocr_label.init(app, __name__)
 # ★라야 라벨 (2026-10-11 주인님 «라야 학습 객관식·주관식»)★ — 라우터·표는 전부 laya_label.py(머리 주석). 계약 = FV_API.md «E. 라야 라벨».
 import laya_label as _laya_label   # noqa: E402
 _laya_label.init(app, __name__)
+
+# 패킷 기록기 중계 (2026-12-02 주인님) — pkt_relay.py, 계약 CONTRACTS_대시보드.md 19.
+import pkt_relay as _pkt_relay   # noqa: E402
+_pkt_relay.init(app, __name__)

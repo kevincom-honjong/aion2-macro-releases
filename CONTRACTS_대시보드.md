@@ -185,3 +185,9 @@ FarmView shows «계정 없음» for a banned slot because `_fv_pc_view` (main.p
 - 12시간 알림: 보류가 12시간째면 텔레그램 ★한 번★ «PC-XX 계정N 본인 확인 대기 N시간째 …»(보낸 뒤 `reminded` 를 설정에 적음 — 실패·음소거면 다음 틱에 다시, 보낸 뒤로는 재배포해도 안 보냄). 스카우터 틱이 돈다(`SCOUT_ALARM=off` 면 같이 꺼짐).
 - 푸는 손잡이: 사람 명령 경로(`_dispatch_macro_command` — 대시보드·FV API·ops)의 `start`·`switch_launcher`·`switch_account`. `stop` 은 안 푼다. `acked` 에 실린 표식·표식 없는 cancelled 는 보류가 아니다.
 - 시험: `tests/test_idverify_667.py`.
+
+## 19. `/pkt/*` 패킷 기록기 중계 (2026-12-02 주인님 — 본컴은 내부망 불가, Railway 가 store-and-forward)
+- `POST /pkt/up?sid=&seq=&kind=pcap|mark|shot|log&name=` — 본문 = 원 바이트(gzip 이어도 그대로 저장), **X-Api-Key 필수**(403). sid ≤64·name ≤80, 글자 `[A-Za-z0-9_.-]`(점만으로 된 이름 거절) 아니면 400. 본문 > 4MB 413. 같은 (sid,seq) 재업로드 = 200 `{"dup":true}`(덮지 않음). 저장 `/data/pkt/<sid>/<seq:08d>_<kind>_<name>`.
+- 총량 500MB 넘으면 가장 오래된 세션부터 통째로 퇴출(로그 한 줄), 가장 새 세션은 안 지움 — 그 세션만으로 넘으면 507.
+- `GET /pkt/list?sid=&after=<seq>` → `{"items":[{seq,kind,name,size,t}]}` · sid 생략 시 `{"items":[],"sessions":[{sid,count,size,last_t}]}` · `GET /pkt/get?sid=&seq=` → 바이트(404) · `POST /pkt/del?sid=&upto=<seq>` → `{"deleted":n}`. 세 개는 X-Api-Key **또는** 세션(401).
+- 대시보드 화면·OpenAPI·내보내기·백업에 안 나온다. 본문은 로그에 안 남긴다. 구현 `server/pkt_relay.py` · 시험 `server/tests/test_pkt_relay_1202.py`.
