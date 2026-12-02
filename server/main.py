@@ -20,7 +20,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, File
 
 from database import (
     init_db, upsert_status, get_all_statuses, get_status, delete_status,
-    delete_pc_all_data, get_pc_dump, get_death_counts_since, get_all_death_events,
+    delete_pc_all_data, clear_acct_rows, get_pc_dump, get_death_counts_since, get_all_death_events,
     insert_command, get_pending_command, get_pending_commands,
     ack_command, cancel_command, get_logs,
     insert_log, insert_logs, log_buffer_put, get_recent_commands, get_command_pc, get_updater_command_pc, latest_command_after,
@@ -12235,6 +12235,65 @@ async def admin_pc_dump(pc_id: str, request: Request):
     remove_pc 가 지우는 7개 표 + 안 지우는 nightmare_progress·slot_filters 까지 그대로 준다."""
     tenant = _require_session(request)
     return JSONResponse(await get_pc_dump(ns(tenant, pc_id)))
+
+
+# ★계정 정보 비우기 (2026-12-02 주인님 「2 10 11 12 다 비워둬 — 새 계정 넣을 거니까」)★ — PC 행·명령 이력·업데이터·로그는 그대로, ★계정에 묶인 값만★.
+#   비밀번호는 서버에 없다. info.txt 는 건드리지 않는다(프로그램 방 몫). 되돌릴 수 없으니 ★본문 {"confirm": "<물리 PC>"} 가 없으면 400★ — 백업은 부르는 쪽(ops/pc_backup.py).
+ACCT_STATUS_KEYS = ("acct_emails", "acct_id", "acct_ids", "acct_names", "acct_nick", "acct_num", "acct_phones", "acct_platforms",
+                    "acct_server", "acct_servers", "acct_total", "character", "chars", "class", "daily_progress", "dungeon_done_at",
+                    "efficiency", "hunt_progress", "kina", "kina_rate", "map", "map_name", "server", "slot", "slot_filters", "slot_uptime",
+                    "tour", "tour_seq", "wait_slot")
+
+
+def _blank_like(v):
+    if isinstance(v, bool):
+        return False
+    if isinstance(v, (int, float)):
+        return 0
+    if isinstance(v, str):
+        return ""
+    if isinstance(v, list):
+        return []
+    if isinstance(v, dict):
+        return {}
+    return None
+
+
+@app.post("/admin/clear_acct_info/{pc_id}")
+async def admin_clear_acct_info(pc_id: str, request: Request):
+    tenant = _require_session(request)
+    base = _base_pc(clean_pc_id(pc_id))
+    if not re.fullmatch(r"PC-\d{2,}", base or ""):
+        raise HTTPException(status_code=400, detail="물리 PC id (예: PC-02) 가 필요합니다")
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if not isinstance(body, dict) or body.get("confirm") != base:
+        raise HTTPException(status_code=400, detail='되돌릴 수 없음 — 본문 {"confirm": "%s"} 필요(백업 먼저)' % base)
+    cards = [base + ("" if n == 1 else ACCT_LABELS[n - 1]) for n in range(1, MAX_ACCT + 1)]
+    nscards = [ns(tenant, c) for c in cards]
+    rows = await clear_acct_rows(nscards)
+    blanked = []
+    for c in nscards:
+        st = await get_status(c)
+        if not isinstance(st, dict):
+            continue
+        for k in ACCT_STATUS_KEYS:
+            if k in st:
+                st[k] = _blank_like(st[k])
+        await upsert_status(c, st)
+        blanked.append(c.split(NS_SEP)[-1])
+    nsb = ns(tenant, base)
+    abyss = ABYSS_ACC.pop(nsb, None) is not None
+    corr = CORRIDOR_PROG.pop(nsb, None) is not None
+    if abyss:
+        await _abyss_persist()
+    if corr:
+        await _corridor_persist()
+    await push_state(tenant)
+    print("[계정비우기] %s 행=%s 상태칸=%s 어비스=%s 회랑=%s" % (nsb, rows, blanked, abyss, corr))
+    return JSONResponse({"ok": True, "pc": base, "deleted_rows": rows, "status_blanked": blanked, "abyss_acc": abyss, "corridor": corr})
 
 
 @app.get("/admin/retire")

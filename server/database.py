@@ -966,6 +966,24 @@ async def delete_pc_all_data(pc_id: str, purge_all: bool = False) -> None:
         _char_info_bump()                  # ★커밋 뒤·연결 안★ — FV 스냅샷 폴백 세대(char_info_gen)
 
 
+_ACCT_ROW_TABLES = ("char_info", "kina_read", "nightmare_progress", "slot_filters")   # 계정에 묶인 표 — 상수만(SQL 에 끼워 넣는다)
+
+
+async def clear_acct_rows(card_ids) -> dict:
+    """★계정 정보만 비운다 (2026-12-02 주인님 「2 10 11 12 다 비워둬, 새 계정 넣을 거니까」)★ — 캐릭 표·창고 키나 판독·악몽 진행·슬롯 필터 행만.
+    ★명령 큐·이력·업데이터·로그·pc_status 행은 안 지운다(delete_pc_all_data 와 다름)★. 지운 행 수를 돌려준다. 백업은 부르는 쪽 몫."""
+    n = {t: 0 for t in _ACCT_ROW_TABLES}
+    async with connect_db() as db:
+        for t in _ACCT_ROW_TABLES:
+            for c in card_ids:
+                cur = await db.execute("DELETE FROM %s WHERE pc_id=?" % t, (c,))
+                n[t] += max(0, cur.rowcount or 0)
+        await db.commit()
+        _char_info_bump()
+    read_cache_clear()
+    return n
+
+
 # ★카드 삭제 전 백업용 읽기 전용 덤프 (2026-09-22, 사고 —)★ delete_pc_all_data 가 지우는
 #   7개 표 + 안 지우는 nightmare_progress·slot_filters(은퇴 때만 지움, B-DB9) 까지 그 pc_id 행 전부를 그대로 반환한다.
 #   쓰기 없음 — 삭제 여부와 무관하게 언제나 안전하게 부를 수 있다. logs 는 보존 상한(3000/PC)
