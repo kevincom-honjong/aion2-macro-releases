@@ -10,8 +10,10 @@
 import asyncio
 import os
 import re
+import json
 import sys
 import threading
+import time
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
@@ -169,14 +171,14 @@ def _store(sid: str, seq: int, kind: str, name: str, body: bytes):
     return "ok"
 
 
-async def _read_capped(request: Request) -> bytes:
+async def _read_capped(request: Request, cap: int = BODY_MAX) -> bytes:
     cl = request.headers.get("content-length")
-    if cl and cl.isdigit() and int(cl) > BODY_MAX:
+    if cl and cl.isdigit() and int(cl) > cap:
         raise _bad("body too large", 413)
     buf, n = [], 0
     async for chunk in request.stream():
         n += len(chunk)
-        if n > BODY_MAX:
+        if n > cap:
             raise _bad("body too large", 413)
         buf.append(chunk)
     return b"".join(buf)
@@ -251,3 +253,52 @@ async def pkt_del(request: Request, sid: str = "", upto: str = ""):
                 pass
         return n
     return JSONResponse({"ok": True, "deleted": await asyncio.to_thread(_do)})
+
+
+# ─── /pkt/state — PC 마다 «마지막 값 하나» (2026-12-02, pktrec/PROPOSAL_pkt_state.md) ───────────────────────────
+#   본컴 리더가 풀어 올린 «값 JSON 한 장». 메모리에만(재배포로 사라져도 10초 안에 다시 온다) · 이력 없음 · 본문은 뜯지 않고 그대로 돌려준다.
+#   received_at = ★서버 시계★(본컴 시계는 못 믿는다). 읽는 쪽이 `서버 지금 − received_at` 으로 낡음을 본다.
+STATE_MAX = 64 * 1024
+STATE_PCS_MAX = 500
+_STATE = {}                                           # pc → {"received_at": float, "state": obj}
+_STATE_LOCK = threading.Lock()
+
+
+@router.post("/pkt/state", include_in_schema=False)
+async def pkt_state_up(request: Request, pc: str = ""):
+    _auth_key(request)
+    if not _sid_ok(pc):
+        raise _bad("pc 형식 오류")
+    raw = await _read_capped(request, STATE_MAX)
+    try:
+        obj = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise _bad("본문이 JSON 이 아님")
+    if not isinstance(obj, dict):
+        raise _bad("본문은 JSON 객체")
+    with _STATE_LOCK:
+        if pc not in _STATE and len(_STATE) >= STATE_PCS_MAX:
+            raise _bad("PC 수 상한", 507)
+        _STATE[pc] = {"received_at": time.time(), "state": obj}
+    return JSONResponse({"ok": True})
+
+
+@router.get("/pkt/state", include_in_schema=False)
+async def pkt_state_list(request: Request):
+    _auth_any(request)
+    with _STATE_LOCK:
+        rows = [{"pc": k, "received_at": v["received_at"], "phase": v["state"].get("phase"), "char": v["state"].get("char")}
+                for k, v in sorted(_STATE.items())]
+    return JSONResponse({"pcs": rows})
+
+
+@router.get("/pkt/state/{pc}", include_in_schema=False)
+async def pkt_state_get(request: Request, pc: str):
+    _auth_any(request)
+    if not _sid_ok(pc):
+        raise _bad("pc 형식 오류")
+    with _STATE_LOCK:
+        v = _STATE.get(pc)
+    if not v:
+        raise HTTPException(status_code=404)
+    return JSONResponse({"pc": pc, "received_at": v["received_at"], "state": v["state"]})

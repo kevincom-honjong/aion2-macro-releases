@@ -191,3 +191,9 @@ FarmView shows «계정 없음» for a banned slot because `_fv_pc_view` (main.p
 - 총량 500MB 넘으면 가장 오래된 세션부터 통째로 퇴출(로그 한 줄), 가장 새 세션은 안 지움 — 그 세션만으로 넘으면 507.
 - `GET /pkt/list?sid=&after=<seq>` → `{"items":[{seq,kind,name,size,t}]}` · sid 생략 시 `{"items":[],"sessions":[{sid,count,size,last_t}]}` · `GET /pkt/get?sid=&seq=` → 바이트(404) · `POST /pkt/del?sid=&upto=<seq>` → `{"deleted":n}`. 세 개는 X-Api-Key **또는** 세션(401).
 - 대시보드 화면·OpenAPI·내보내기·백업에 안 나온다. 본문은 로그에 안 남긴다. 구현 `server/pkt_relay.py` · 시험 `server/tests/test_pkt_relay_1202.py`.
+
+## 20. `/pkt/state` — PC 별 마지막 값 하나 (2026-12-02 아이온2·패킷 방, 정본 제안 `src/pktrec/PROPOSAL_pkt_state.md`)
+- `POST /pkt/state?pc=<PC>` — 본컴 리더. **X-Api-Key**(403). 본문 = JSON **객체** 한 장(UTF-8), > 64KB 413. `pc` 는 `[A-Za-z0-9_.-]{1,64}`(점만 불가) 아니거나 JSON 객체가 아니면 400. 200 `{"ok":true}`. PC 수 상한 500(새 PC 는 507).
+- `GET /pkt/state/<PC>` → `{"pc","received_at":<서버 시계 초>,"state":{올린 것 그대로}}` · 올린 적 없으면 404. `GET /pkt/state` → `{"pcs":[{"pc","received_at","phase","char"}]}`. 둘 다 X-Api-Key 또는 세션(401).
+- PC 마다 마지막 값 하나만, **메모리에만**(재배포하면 비고 리더가 10초 안에 다시 올린다). 이력 없음. 본문은 뜯지 않고 그대로 돌려준다(필드가 늘어도 서버 무수정). `received_at` 은 서버 시계 — 읽는 쪽이 `서버 지금 − received_at` 으로 낡음 판단. 대시보드 UI 없음.
+- 구현 `server/pkt_relay.py` · 시험 `server/tests/test_pkt_state_1202.py`.
