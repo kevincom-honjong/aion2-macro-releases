@@ -1311,6 +1311,9 @@ foot
 for
 force
 force-cache
+forget_char_info
+forgot
+forgot-
 frame-ancestors
 fresh
 fresh.some
