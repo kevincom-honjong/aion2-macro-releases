@@ -197,3 +197,13 @@ FarmView shows «계정 없음» for a banned slot because `_fv_pc_view` (main.p
 - `GET /pkt/state/<PC>` → `{"pc","received_at":<서버 시계 초>,"state":{올린 것 그대로}}` · 올린 적 없으면 404. `GET /pkt/state` → `{"pcs":[{"pc","received_at","phase","char"}]}`. 둘 다 X-Api-Key 또는 세션(401).
 - PC 마다 마지막 값 하나만, **메모리에만**(재배포하면 비고 리더가 10초 안에 다시 올린다). 이력 없음. 본문은 뜯지 않고 그대로 돌려준다(필드가 늘어도 서버 무수정). `received_at` 은 서버 시계 — 읽는 쪽이 `서버 지금 − received_at` 으로 낡음 판단. 대시보드 UI 없음.
 - 구현 `server/pkt_relay.py` · 시험 `server/tests/test_pkt_state_1202.py`.
+
+## 21. `/pkt/state/<PC>` v2 · `/pkt/unknowns/<PC>` · `/pkt/reader/version` (2026-12-03 주인님 — 본컴 패킷 리더. 정본 = `src/pktrec/PROPOSAL_pkt_state.md` 맨 위 + `statev2.py`)
+- `POST /pkt/state/<PC>` — **X-Api-Key**(403). 본문 JSON 객체 ≤ 64KB(413). 합치는 법은 `statev2.apply` 를 그대로 옮긴 `pkt_relay.apply`(시험 EQ-1 이 정본과 무작위 대조): `full:true`+`state` = 표 통째 교체 · `base`+`set[[경로,값]]`+`del[경로]` = base 가 서버 seq 와 같을 때만(**del 먼저**, 그다음 set) 아니면 **409 `{"seq":<서버 seq|null>}`** · `sum` = 통째 교체 + `sum_at`(서버 시계) · `ev[]` = 사건 뒤에 붙임(`received_at` 더함, PC 당 200개, `png` 는 마지막 하나만). 200 `{"ok":true}`. v≠2·seq/state 빠짐·꼴 오류·JSON 아님·pc 형식 오류 400. 합친 표 > 256KB 413(직전 값 유지). PC 수 상한 500(507). `pc` 는 경로가 정본.
+- `GET /pkt/state/<PC>` → `{pc, seq, received_at(서버 시계), t, pkt_age, hb_age, state, sum, sum_at, events[], age_s}` (`age_s` = 서버 지금 − received_at 정수, 모름 10^9 — 덧붙임). 없으면 404. `GET /pkt/state` → `{pcs:[{pc, received_at, age_s, phase, cur, char}]}`. 둘 다 X-Api-Key 또는 세션(401).
+- v1 `POST /pkt/state?pc=`(전체 JSON 덮어쓰기)는 옛 리더용으로만 남음 — v2 꼴(seq 0·사건 없음)로 감싸 저장.
+- **디스크 보존**: PC 별 최신 cur(표·sum·사건)를 바뀐 때만 3초 간격으로 `/data/pkt_state.json`(원자 쓰기)에 저장, 기동 때 복원. 파일이 없거나 깨졌거나 v2 꼴이 아니면 그 PC 는 비어 시작 → 리더가 409 를 받고 full 을 보낸다. `received_at` 은 저장된 서버 시각 그대로라 재기동 동안 `age_s` 가 자란다.
+- `POST /pkt/unknowns/<PC>?name=` — 하루 묶음(바이트 그대로). **X-Api-Key**(403), 본문 ≤ 5MB(413)·빈 본문 400. PC 마다 **최근 5개**만(디스크 `/data/pkt_unknowns/<PC>/unk_<ms>_<name>`) · PC 수 상한 500. `GET /pkt/unknowns/<PC>` → `{pc,items:[{name,size,t}]}` · `?name=` → 바이트(404). GET 은 키 또는 세션.
+- `GET /pkt/reader/version` → `{ver,url,sha256,pcs:[…]}` (기본 빈 값). X-Api-Key 또는 세션(401). `POST /pkt/reader/version` — **세션 전용**: `ver`≤40자 · `url` 은 `https://`(≤300) · url 이 있으면 `sha256`(64자리 16진수, 소문자로 저장) 필수 · `pcs` PC 이름 ≤100개, 아니면 400. 저장은 설정 KV `pkt_reader`(서버 관리 키 — 일반 `/setting` 으로는 못 씀).
+- 설정 `pkt_info_pcs`(콤마 목록 `PC-01,PC-02`, 기본 빈값): 매크로가 `GET /setting/pkt_info_pcs`(X-Api-Key)로 읽는다(MACRO_READABLE_SETTINGS). 저장은 세션 `POST /setting/pkt_info_pcs`(상한 600자).
+- 대시보드 화면·OpenAPI·내보내기·백업에 안 나온다. 구현 `server/pkt_relay.py` · 시험 `server/tests/test_pkt_diff_1203.py`(+ 옛 `test_pkt_state_1202.py`·`test_pkt_relay_1202.py`).

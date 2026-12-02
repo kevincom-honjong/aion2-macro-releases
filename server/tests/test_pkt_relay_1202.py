@@ -80,7 +80,7 @@ async def t_pkt():
        [i["seq"] for i in C.get("/pkt/list?sid=new", headers=KEY).json()["items"]] == [1], r.text + str(os.listdir(P.PKT_DIR)))
     P.TOTAL_MAX = 500 * 1024 * 1024
     src = open(os.path.join(os.path.dirname(__file__), "..", "pkt_relay.py"), encoding="utf-8").read()
-    ok("PK-21 본문을 로그에 안 찍는다(print 는 퇴출 한 줄뿐·body 미출력)", src.count("print(") == 1 and "body" not in src.split("print(")[1].split(")")[0], "")
+    ok("PK-21 본문을 로그에 안 찍는다(print 는 퇴출·상태 저장 실패·flush 예외 세 줄뿐·본문 미출력)", src.count("print(") == 3 and all("body" not in x.split(")")[0] and "raw" not in x.split(")")[0] for x in src.split("print(")[1:]), "")
     ok("PK-22 대시보드 HTML 에 /pkt 없음 · 백업/내보내기 코드에 PKT 없음", "/pkt" not in M.HTML_DASHBOARD and "PKT_DIR" not in open(os.path.join(os.path.dirname(__file__), "..", "main.py"), encoding="utf-8").read(), "")
 
 

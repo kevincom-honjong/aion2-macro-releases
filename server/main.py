@@ -3111,7 +3111,7 @@ SECRET_SETTINGS = {"parsec_pw", "parsec_id"}
 #   예전엔 「비밀 두 개만 빼고 전부」였다(부정 목록). 그래서 유출 전제인 API 키로
 #   `corridor_prog_all`(전 테넌트 회랑 진행)·`rental_kill`(차단된 지인 목록)이 읽혔다.
 #   매크로가 실제로 읽는 키는 lc/ 전수 grep 으로 둘뿐이다. 새 키가 필요하면 여기 더한다.
-MACRO_READABLE_SETTINGS = {"awakening_preset", "sale_price"}
+MACRO_READABLE_SETTINGS = {"awakening_preset", "sale_price", "pkt_info_pcs"}   # pkt_info_pcs = 2026-12-03 패킷 값을 쓸 PC 목록(콤마, 기본 빈값)
 # ★서버가 스스로 관리하는 키 — /setting/{key} POST 로는 못 쓴다 (2026-09-24 #114 B-DB10)★
 #   이 키들은 전용 엔드포인트(은퇴·계정없음 표시)나 서버 내부(순환·회랑·어비스·텔레그램 커서)가 통째로 쓴다.
 #   /setting 은 100자에서 자르므로, 세션으로 retired_pcs 를 한 번 POST 하면 메모리(RETIRED_PCS)는 그대로인데
@@ -3120,7 +3120,7 @@ MACRO_READABLE_SETTINGS = {"awakening_preset", "sale_price"}
 #   읽기(GET, 세션)는 그대로 둔다. 새 서버 관리 키를 만들면 여기 더한다(시험 test_setting_reserved 가 set_setting 호출처와 대조).
 SERVER_MANAGED_SETTINGS = {"retired_pcs", "no_account_pcs", "banned_accts", "rot_excluded", "abyss_acc_all", "corridor_prog_all", "lan_cache_last",
                            "acct_rotate", "acct_rotate.broken", "tg_poller_lease", "tg_offset",
-                         "rot_allow", "parsec_map", "bug_pins", "scout_alerted", "idverify_hold"}   # bug_pins = #271 버그스샷 핀(POST /bugs/pin 만 쓴다)
+                         "rot_allow", "parsec_map", "bug_pins", "scout_alerted", "idverify_hold", "pkt_reader"}   # bug_pins = #271 버그스샷 핀(POST /bugs/pin 만 쓴다)
 _SERVER_MANAGED_NS = {ns("main", k) for k in SERVER_MANAGED_SETTINGS}   # 소독 뒤 모양(/setting 이 실제로 쓰는 키)
 
 
@@ -3166,7 +3166,7 @@ async def set_setting_ep(key: str, request: Request):
     #   잘려 ★깨진 JSON★ 이 저장되고 판매완료 체크가 통째로 풀렸다. (ops/02_서버_대시보드.py 에 _CAP 사본 있음)
     #   exe_test_pin : ★시험 exe 핀★ (2026-10-11) {"PC-01":{"version","sha256"(64),"until","seed"?}} — PC 하나가 ~175자, 24대여도 6000 안.
     #                 기본 100자면 64자리 sha 에서 잘려 JSON 이 깨진다. 잘리면 핀이 통째로 무시된다(_pin_pick) — 안전한 쪽이지만 시험이 안 먹는다.
-    _CAP = {"rental_kill": 1000, "ai_dungeon_done": 8000, "ai_kina_sold": 4000, "exe_test_pin": 6000}
+    _CAP = {"rental_kill": 1000, "ai_dungeon_done": 8000, "ai_kina_sold": 4000, "exe_test_pin": 6000, "pkt_info_pcs": 600}
     val = val_raw[:_CAP.get(key, 100)]
     if len(val_raw) > len(val):
         print(f"[설정] ★{key} 값이 상한({_CAP.get(key,100)})을 넘어 잘렸다★ — {len(val_raw)}자")
