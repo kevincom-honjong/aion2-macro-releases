@@ -275,6 +275,7 @@ UNK_KEEP = 5                           # PC 마다 최근 5묶음만
 UNK_PCS_MAX = 500
 UNK_PREFIX = "unk_"
 _STATE = {}                                           # pc → cur (위 꼴)
+_READER_PC_RE = re.compile(r"^PC-\d{2}$")             # 감독 호출 기록은 실제 PC 이름만(2026-12-04 — 시험·오타 이름이 판정 목록에 남지 않게)
 _READERS = {}                                         # pc → {"call_at": 마지막 GET /pkt/reader/version 서버 시각, "ver": 그때 리더가 말한 자기 버전}
 _STATE_LOCK = threading.Lock()
 
@@ -386,7 +387,7 @@ def _load_state() -> int:
             return 0
         with _STATE_LOCK:
             for pc, v in list((data.get("readers") or {}).items())[:STATE_PCS_MAX]:
-                if _sid_ok(pc) and isinstance(v, dict) and isinstance(v.get("call_at"), (int, float)) and isinstance(v.get("ver"), str):
+                if _READER_PC_RE.match(pc) and isinstance(v, dict) and isinstance(v.get("call_at"), (int, float)) and isinstance(v.get("ver"), str):
                     _READERS[pc] = {"call_at": float(v["call_at"]), "ver": v["ver"][:40]}
         n = 0
         with _STATE_LOCK:
@@ -547,7 +548,7 @@ async def pkt_reader_get(request: Request, pc: str = "", ver: str = ""):
     tenant = keyed or mm.check_session(request)
     if not tenant:
         raise HTTPException(status_code=401)
-    if keyed and pc and _sid_ok(pc):                    # 감독 호출만 기록(세션으로 들여다보는 건 아님)
+    if keyed and _READER_PC_RE.match(pc or ""):         # 감독 호출만 기록(세션으로 들여다보는 건 아님) · PC-NN 이름만
         with _STATE_LOCK:
             if pc in _READERS or len(_READERS) < STATE_PCS_MAX:
                 _READERS[pc] = {"call_at": time.time(), "ver": ver[:40] if isinstance(ver, str) else ""}

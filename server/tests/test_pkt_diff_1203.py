@@ -206,6 +206,9 @@ async def t_health():
     C.get("/pkt/reader/version", headers=KEY)
     c.get("/pkt/reader/version?pc=PC-21&ver=9")
     C.get("/pkt/reader/version?pc=..&ver=1", headers=KEY)
+    C.get("/pkt/reader/version?pc=ZZ-TEST-NONE&ver=1", headers=KEY)
+    C.get("/pkt/reader/version?pc=PC-1&ver=1", headers=KEY)
+    C.get("/pkt/reader/version?pc=PC-123&ver=1", headers=KEY)
     ok("HL-9 pc 없음·세션 조회·나쁜 pc 는 기록 안 함", list(P._READERS) == ["PC-20"], str(list(P._READERS)))
     h = C.get("/pkt/reader/health?pc=PC-20", headers=KEY).json()
     ok("HL-10 GET /pkt/reader/health?pc= : state 없음 + 호출 있음 = child_stalled", h["pcs"][0]["alarms"] == ["child_stalled"] and h["pcs"][0]["reader_ver"] == "1.9"
@@ -232,8 +235,12 @@ async def t_health():
         P._flush()
         P._READERS.clear()
         P._STATE.clear()
+        d = json.load(open(P._state_file(), encoding="utf-8"))
+        d["readers"]["ZZ-TEST-NONE"] = {"call_at": time.time(), "ver": "x"}     # 옛 서버가 남긴 가짜 이름
+        json.dump(d, open(P._state_file(), "w", encoding="utf-8"))
         P._load_state()
-        ok("HL-15 감독 호출 기록도 디스크 보존(재기동 뒤 복원)", P._READERS.get("PC-20", {}).get("ver") == "1.9", str(P._READERS))
+        ok("HL-15 감독 호출 기록도 디스크 보존(재기동 뒤 복원) · 옛 파일의 PC-NN 아닌 이름은 복원 때 버린다",
+           P._READERS.get("PC-20", {}).get("ver") == "1.9" and "ZZ-TEST-NONE" not in P._READERS, str(P._READERS))
     finally:
         P._DIRTY.clear()
         shutil.rmtree(P.PKT_DIR, ignore_errors=True)
