@@ -173,23 +173,23 @@ async def t_health():
     P._READERS["PC-A"] = {"call_at": now - 100, "ver": "2.0"}
     v = P.reader_verdict("PC-A", {"ver": "", "pcs": [], "set_at": None}, now)
     ok("HL-1 state 1분·호출 100초 = 정상(alarms 없음)", v["ok"] and v["alarms"] == [] and v["state_age_s"] == 60 and v["ver_call_age_s"] == 100 and v["swap"] == "na", str(v))
-    P._STATE["PC-B"] = {"received_at": now - 301, "state": {}}
-    P._READERS["PC-B"] = {"call_at": now - 600, "ver": "2.0"}
+    P._STATE["PC-B"] = {"received_at": now - 121, "state": {}}
+    P._READERS["PC-B"] = {"call_at": now - 200, "ver": "2.0"}
     v = P.reader_verdict("PC-B", {"ver": "", "pcs": []}, now)
-    ok("HL-2 호출은 오는데 state 5분+ 없음 = child_stalled(감독 살아있고 자식 멈춤)", v["alarms"] == ["child_stalled"] and not v["ok"], str(v))
+    ok("HL-2 호출은 오는데 state 2분+ 없음 = child_stalled(감독 살아있고 자식 멈춤)", v["alarms"] == ["child_stalled"] and not v["ok"], str(v))
     P._STATE["PC-C"] = {"received_at": now - 2000, "state": {}}
-    P._READERS["PC-C"] = {"call_at": now - 901, "ver": "2.0"}
+    P._READERS["PC-C"] = {"call_at": now - 301, "ver": "2.0"}
     v = P.reader_verdict("PC-C", {"ver": "", "pcs": []}, now)
-    ok("HL-3 version 호출도 15분+ 없음 = supervisor_gone", v["alarms"] == ["supervisor_gone"], str(v))
+    ok("HL-3 version 호출도 5분+ 없음 = supervisor_gone", v["alarms"] == ["supervisor_gone"], str(v))
     v = P.reader_verdict("PC-NEW", {"ver": "", "pcs": []}, now)
     ok("HL-4 한 번도 못 본 PC = supervisor_gone · 나이는 10^9", v["alarms"] == ["supervisor_gone"] and v["state_age_s"] == 10 ** 9 and v["ver_call_age_s"] == 10 ** 9 and v["reader_ver"] is None, str(v))
     P._STATE["PC-D"] = {"received_at": now - 10, "state": {}}
     P._READERS["PC-D"] = {"call_at": now - 10, "ver": "1.0"}
-    t = {"ver": "2.0", "pcs": ["PC-D"], "set_at": now - 1499}
-    ok("HL-5 갈아끼우기: 25분 안엔 pending(경보 없음) · 25분 지나면 swap_failed",
+    t = {"ver": "2.0", "pcs": ["PC-D"], "set_at": now - 299}
+    ok("HL-5 갈아끼우기: 5분 안엔 pending(경보 없음) · 5분 지나면 swap_failed",
        P.reader_verdict("PC-D", t, now)["swap"] == "pending" and P.reader_verdict("PC-D", t, now)["ok"]
-       and P.reader_verdict("PC-D", {**t, "set_at": now - 1501}, now)["alarms"] == ["swap_failed"]
-       and P.reader_verdict("PC-D", {**t, "set_at": now - 1501}, now)["swap"] == "failed", "")
+       and P.reader_verdict("PC-D", {**t, "set_at": now - 301}, now)["alarms"] == ["swap_failed"]
+       and P.reader_verdict("PC-D", {**t, "set_at": now - 301}, now)["swap"] == "failed", "")
     P._READERS["PC-D"]["ver"] = "2.0"
     ok("HL-6 리더가 목표 ver 를 말하면 swap ok · 목표 밖 PC 는 na · 목표 pcs 가 비면 모든 PC 대상",
        P.reader_verdict("PC-D", {**t, "set_at": now - 9999}, now)["swap"] == "ok"
@@ -209,7 +209,7 @@ async def t_health():
     ok("HL-9 pc 없음·세션 조회·나쁜 pc 는 기록 안 함", list(P._READERS) == ["PC-20"], str(list(P._READERS)))
     h = C.get("/pkt/reader/health?pc=PC-20", headers=KEY).json()
     ok("HL-10 GET /pkt/reader/health?pc= : state 없음 + 호출 있음 = child_stalled", h["pcs"][0]["alarms"] == ["child_stalled"] and h["pcs"][0]["reader_ver"] == "1.9"
-       and h["thresholds"] == {"state_stale_s": 300, "supervisor_gone_s": 900, "swap_fail_s": 1500}, str(h))
+       and h["thresholds"] == {"state_stale_s": 120, "supervisor_gone_s": 300, "swap_fail_s": 300}, str(h))
     _post("PC-20", _full(1, {"phase": "world"}))
     j = C.get("/pkt/state/PC-20", headers=KEY).json()
     ok("HL-11 GET /pkt/state/<PC> 에 reader 판정이 붙는다(state 방금 + 호출 방금 = ok)", j["reader"]["ok"] and j["reader"]["alarms"] == [] and j["reader"]["state_age_s"] <= 2 and j["seq"] == 1, str(j.get("reader")))

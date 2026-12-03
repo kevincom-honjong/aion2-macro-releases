@@ -512,9 +512,9 @@ async def _reader_target(mm, tenant) -> dict:
 # ─── 리더 무소식 감지 (2026-12-04 아이온2: PC-20 이 30분 넘게 조용했는데 아무도 몰랐다) ─────────────────────────────
 #   리더 감독이 10분마다 GET /pkt/reader/version?pc=&ver= 를 부른다 → 서버가 «마지막 호출 시각·ver» 를 PC 별로 기억하고,
 #   /pkt/state 수신 시각과 합쳐 판정한다. 임계는 아이온2 지시 그대로(상수).
-STATE_STALE_S = 300         # state 가 이만큼 없으면 «자식 멈춤» 후보
-SUPERVISOR_GONE_S = 900     # version 호출이 이만큼 없으면 «감독도 없음»
-SWAP_FAIL_S = 1500          # 목표 ver 를 바꾼 지 이만큼 지나도 리더가 그 ver 를 못 말하면 «갈아끼우기 실패»
+STATE_STALE_S = 120         # state 가 이만큼 없으면 «자식 멈춤» 후보
+SUPERVISOR_GONE_S = 300     # version 호출이 이만큼 없으면 «감독도 없음»
+SWAP_FAIL_S = 300           # 목표 ver 를 바꾼 지 이만큼 지나도 리더가 그 ver 를 못 말하면 «갈아끼우기 실패»
 
 
 def reader_verdict(pc: str, target: dict, now: float) -> dict:
