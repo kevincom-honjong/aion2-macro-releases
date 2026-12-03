@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from _harness import main as M, ok, run_all, finish   # noqa: E402
 import pkt_relay as P
 
-MIN_CHECKS = 36
+MIN_CHECKS = 55
 C = TestClient(M.app, raise_server_exceptions=False)
 KEY = {"X-Api-Key": "testkey"}
 
@@ -162,6 +162,84 @@ async def t_persist():
         P.PKT_DIR = old
 
 
+async def t_health():
+    """2026-12-04 리더 무소식 감지 — 감독 호출 기록 · 판정 세 가지 · 갈아끼우기 실패."""
+    P._STATE.clear()
+    P._READERS.clear()
+    c = TestClient(M.app, raise_server_exceptions=False, cookies={"session": M.new_session("main")})
+    now = time.time()
+    # 판정 함수(시계 주입)
+    P._STATE["PC-A"] = {"received_at": now - 60, "state": {}}
+    P._READERS["PC-A"] = {"call_at": now - 100, "ver": "2.0"}
+    v = P.reader_verdict("PC-A", {"ver": "", "pcs": [], "set_at": None}, now)
+    ok("HL-1 state 1분·호출 100초 = 정상(alarms 없음)", v["ok"] and v["alarms"] == [] and v["state_age_s"] == 60 and v["ver_call_age_s"] == 100 and v["swap"] == "na", str(v))
+    P._STATE["PC-B"] = {"received_at": now - 301, "state": {}}
+    P._READERS["PC-B"] = {"call_at": now - 600, "ver": "2.0"}
+    v = P.reader_verdict("PC-B", {"ver": "", "pcs": []}, now)
+    ok("HL-2 호출은 오는데 state 5분+ 없음 = child_stalled(감독 살아있고 자식 멈춤)", v["alarms"] == ["child_stalled"] and not v["ok"], str(v))
+    P._STATE["PC-C"] = {"received_at": now - 2000, "state": {}}
+    P._READERS["PC-C"] = {"call_at": now - 901, "ver": "2.0"}
+    v = P.reader_verdict("PC-C", {"ver": "", "pcs": []}, now)
+    ok("HL-3 version 호출도 15분+ 없음 = supervisor_gone", v["alarms"] == ["supervisor_gone"], str(v))
+    v = P.reader_verdict("PC-NEW", {"ver": "", "pcs": []}, now)
+    ok("HL-4 한 번도 못 본 PC = supervisor_gone · 나이는 10^9", v["alarms"] == ["supervisor_gone"] and v["state_age_s"] == 10 ** 9 and v["ver_call_age_s"] == 10 ** 9 and v["reader_ver"] is None, str(v))
+    P._STATE["PC-D"] = {"received_at": now - 10, "state": {}}
+    P._READERS["PC-D"] = {"call_at": now - 10, "ver": "1.0"}
+    t = {"ver": "2.0", "pcs": ["PC-D"], "set_at": now - 1499}
+    ok("HL-5 갈아끼우기: 25분 안엔 pending(경보 없음) · 25분 지나면 swap_failed",
+       P.reader_verdict("PC-D", t, now)["swap"] == "pending" and P.reader_verdict("PC-D", t, now)["ok"]
+       and P.reader_verdict("PC-D", {**t, "set_at": now - 1501}, now)["alarms"] == ["swap_failed"]
+       and P.reader_verdict("PC-D", {**t, "set_at": now - 1501}, now)["swap"] == "failed", "")
+    P._READERS["PC-D"]["ver"] = "2.0"
+    ok("HL-6 리더가 목표 ver 를 말하면 swap ok · 목표 밖 PC 는 na · 목표 pcs 가 비면 모든 PC 대상",
+       P.reader_verdict("PC-D", {**t, "set_at": now - 9999}, now)["swap"] == "ok"
+       and P.reader_verdict("PC-A", {**t, "set_at": now - 9999}, now)["swap"] == "na"
+       and P.reader_verdict("PC-A", {"ver": "9.0", "pcs": [], "set_at": now - 9999}, now)["swap"] == "failed", "")
+    v = P.reader_verdict("PC-B", {"ver": "9.0", "pcs": [], "set_at": now - 9999}, now)
+    ok("HL-7 경보는 겹칠 수 있다(child_stalled + swap_failed)", v["alarms"] == ["child_stalled", "swap_failed"], str(v))
+    # 엔드포인트
+    P._STATE.clear()
+    P._READERS.clear()
+    r = C.get("/pkt/reader/version?pc=PC-20&ver=1.9", headers=KEY)
+    ok("HL-8 감독 호출(키+pc+ver)이 기록되고 응답 모양은 그대로", r.status_code == 200 and set(r.json()) == {"ver", "url", "sha256", "pcs"}
+       and P._READERS["PC-20"]["ver"] == "1.9" and abs(P._READERS["PC-20"]["call_at"] - time.time()) < 5, r.text)
+    C.get("/pkt/reader/version", headers=KEY)
+    c.get("/pkt/reader/version?pc=PC-21&ver=9")
+    C.get("/pkt/reader/version?pc=..&ver=1", headers=KEY)
+    ok("HL-9 pc 없음·세션 조회·나쁜 pc 는 기록 안 함", list(P._READERS) == ["PC-20"], str(list(P._READERS)))
+    h = C.get("/pkt/reader/health?pc=PC-20", headers=KEY).json()
+    ok("HL-10 GET /pkt/reader/health?pc= : state 없음 + 호출 있음 = child_stalled", h["pcs"][0]["alarms"] == ["child_stalled"] and h["pcs"][0]["reader_ver"] == "1.9"
+       and h["thresholds"] == {"state_stale_s": 300, "supervisor_gone_s": 900, "swap_fail_s": 1500}, str(h))
+    _post("PC-20", _full(1, {"phase": "world"}))
+    j = C.get("/pkt/state/PC-20", headers=KEY).json()
+    ok("HL-11 GET /pkt/state/<PC> 에 reader 판정이 붙는다(state 방금 + 호출 방금 = ok)", j["reader"]["ok"] and j["reader"]["alarms"] == [] and j["reader"]["state_age_s"] <= 2 and j["seq"] == 1, str(j.get("reader")))
+    r = c.post("/pkt/reader/version", json={"ver": "3.0", "url": "https://example.com/r.exe", "sha256": "ab" * 32, "pcs": ["PC-20"]})
+    h = C.get("/pkt/reader/health", headers=KEY).json()
+    row = [x for x in h["pcs"] if x["pc"] == "PC-20"][0]
+    ok("HL-12 POST 로 목표 ver 를 바꾸면 set_at 이 서버 시계로 기록 · 전체 목록 · 리더 ver 다르면 pending",
+       r.status_code == 200 and abs(h["target"]["set_at"] - time.time()) < 5 and row["swap"] == "pending" and row["target_ver"] == "3.0", str(h))
+    s1 = h["target"]["set_at"]
+    time.sleep(0.02)
+    c.post("/pkt/reader/version", json={"ver": "3.0", "url": "https://example.com/r.exe", "sha256": "ab" * 32, "pcs": ["PC-20", "PC-21"]})
+    ok("HL-13 pcs 만 바꾸면 set_at 유지 · 없던 목표 PC(PC-21)도 목록에 나온다(감독 없음)",
+       C.get("/pkt/reader/health", headers=KEY).json()["target"]["set_at"] == s1
+       and "PC-21" in [x["pc"] for x in C.get("/pkt/reader/health", headers=KEY).json()["pcs"]], "")
+    ok("HL-14 health 키·세션 없으면 401 · 나쁜 pc 400", [C.get("/pkt/reader/health").status_code, C.get("/pkt/reader/health?pc=a%2Fb", headers=KEY).status_code] == [401, 400], "")
+    old = P.PKT_DIR
+    P.PKT_DIR = tempfile.mkdtemp(prefix="pkt_rd_")
+    try:
+        P._DIRTY.set()
+        P._flush()
+        P._READERS.clear()
+        P._STATE.clear()
+        P._load_state()
+        ok("HL-15 감독 호출 기록도 디스크 보존(재기동 뒤 복원)", P._READERS.get("PC-20", {}).get("ver") == "1.9", str(P._READERS))
+    finally:
+        P._DIRTY.clear()
+        shutil.rmtree(P.PKT_DIR, ignore_errors=True)
+        P.PKT_DIR = old
+
+
 async def t_reader_and_setting():
     from urllib.parse import quote  # noqa: F401
     c = TestClient(M.app, raise_server_exceptions=False, cookies={"session": M.new_session("main")})
@@ -210,7 +288,7 @@ async def t_unknowns():
 
 
 def test_all():
-    run_all([t_v2, t_equiv, t_persist, t_reader_and_setting, t_unknowns])
+    run_all([t_v2, t_equiv, t_persist, t_reader_and_setting, t_health, t_unknowns])
     finish("test_pkt_diff_1203", MIN_CHECKS)
 
 

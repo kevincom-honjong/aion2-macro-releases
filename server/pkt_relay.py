@@ -82,8 +82,10 @@ def _auth_key(request: Request):
 
 def _auth_any(request: Request):
     mm = _m()
-    if not (mm.check_api_key(request) or mm.check_session(request)):
+    tenant = mm.check_api_key(request) or mm.check_session(request)
+    if not tenant:
         raise HTTPException(status_code=401)
+    return tenant
 
 
 def _parse(fn: str):
@@ -273,6 +275,7 @@ UNK_KEEP = 5                           # PC 마다 최근 5묶음만
 UNK_PCS_MAX = 500
 UNK_PREFIX = "unk_"
 _STATE = {}                                           # pc → cur (위 꼴)
+_READERS = {}                                         # pc → {"call_at": 마지막 GET /pkt/reader/version 서버 시각, "ver": 그때 리더가 말한 자기 버전}
 _STATE_LOCK = threading.Lock()
 
 
@@ -351,11 +354,12 @@ def _flush() -> bool:
     _DIRTY.clear()
     with _STATE_LOCK:
         snap = {pc: v for pc, v in _STATE.items()}          # cur 는 통째로 바뀌므로(새 dict) 얕은 사본이면 충분
+        rdr = {pc: dict(v) for pc, v in _READERS.items()}
     try:
         path = _state_file()
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"v": 2, "pcs": snap}, f, ensure_ascii=False)
+            json.dump({"v": 2, "pcs": snap, "readers": rdr}, f, ensure_ascii=False)
         os.replace(tmp, path)
         return True
     except (OSError, TypeError, ValueError) as e:
@@ -380,6 +384,10 @@ def _load_state() -> int:
             data = json.load(f)
         if data.get("v") != 2:
             return 0
+        with _STATE_LOCK:
+            for pc, v in list((data.get("readers") or {}).items())[:STATE_PCS_MAX]:
+                if _sid_ok(pc) and isinstance(v, dict) and isinstance(v.get("call_at"), (int, float)) and isinstance(v.get("ver"), str):
+                    _READERS[pc] = {"call_at": float(v["call_at"]), "ver": v["ver"][:40]}
         n = 0
         with _STATE_LOCK:
             for pc, v in list(data["pcs"].items())[:STATE_PCS_MAX]:
@@ -463,7 +471,7 @@ async def pkt_state_list(request: Request):
 
 @router.get("/pkt/state/{pc}", include_in_schema=False)
 async def pkt_state_get(request: Request, pc: str):
-    _auth_any(request)
+    tenant = _auth_any(request)
     if not _sid_ok(pc):
         raise _bad("pc 형식 오류")
     with _STATE_LOCK:
@@ -473,6 +481,7 @@ async def pkt_state_get(request: Request, pc: str):
         out = {k: v.get(k) for k in ("pc", "seq", "received_at", "t", "pkt_age", "hb_age", "state", "sum", "sum_at")}
         out["events"] = list(v.get("events", []))
     out["age_s"] = _age(out["received_at"])             # 덧붙임(정본 칸 아님) — 서버 지금 − received_at, 모름 10^9
+    out["reader"] = reader_verdict(pc, await _reader_target(_m(), tenant), time.time())   # 덧붙임 — 리더 무소식 판정
     return JSONResponse(out)
 
 
@@ -486,21 +495,85 @@ def _reader_default() -> dict:
     return {"ver": "", "url": "", "sha256": "", "pcs": []}
 
 
-@router.get("/pkt/reader/version", include_in_schema=False)
-async def pkt_reader_get(request: Request):
-    mm = _m()
-    tenant = mm.check_api_key(request) or mm.check_session(request)
-    if not tenant:
-        raise HTTPException(status_code=401)
+async def _reader_target(mm, tenant) -> dict:
+    """저장된 배포 안내(+ set_at = ver·url·sha256 이 마지막으로 바뀐 서버 시각, 없으면 None)."""
     raw = await mm.get_setting(mm.ns(tenant, _READER_KEY))
     out = _reader_default()
+    out["set_at"] = None
     try:
         j = json.loads(raw) if raw else {}
         if isinstance(j, dict):
             out.update({k: j[k] for k in out if k in j})
     except ValueError:
         pass
-    return JSONResponse(out)
+    return out
+
+
+# ─── 리더 무소식 감지 (2026-12-04 아이온2: PC-20 이 30분 넘게 조용했는데 아무도 몰랐다) ─────────────────────────────
+#   리더 감독이 10분마다 GET /pkt/reader/version?pc=&ver= 를 부른다 → 서버가 «마지막 호출 시각·ver» 를 PC 별로 기억하고,
+#   /pkt/state 수신 시각과 합쳐 판정한다. 임계는 아이온2 지시 그대로(상수).
+STATE_STALE_S = 300         # state 가 이만큼 없으면 «자식 멈춤» 후보
+SUPERVISOR_GONE_S = 900     # version 호출이 이만큼 없으면 «감독도 없음»
+SWAP_FAIL_S = 1500          # 목표 ver 를 바꾼 지 이만큼 지나도 리더가 그 ver 를 못 말하면 «갈아끼우기 실패»
+
+
+def reader_verdict(pc: str, target: dict, now: float) -> dict:
+    """한 PC 의 판정. 호출 전에 _STATE_LOCK 을 잡을 필요 없다(읽기만, dict 한 번 조회)."""
+    st = _STATE.get(pc)
+    rd = _READERS.get(pc)
+    state_age = _age(st["received_at"]) if st else 10 ** 9
+    call_age = max(0, int(now - rd["call_at"])) if rd else 10 ** 9
+    alarms = []
+    if state_age > STATE_STALE_S:
+        alarms.append("supervisor_gone" if call_age > SUPERVISOR_GONE_S else "child_stalled")
+    tv, pcs = target.get("ver") or "", target.get("pcs") or []
+    swap = "na"
+    if tv and (not pcs or pc in pcs):
+        if rd and rd["ver"] == tv:
+            swap = "ok"
+        else:
+            set_at = target.get("set_at")
+            swap = "failed" if isinstance(set_at, (int, float)) and now - set_at > SWAP_FAIL_S else "pending"
+            if swap == "failed":
+                alarms.append("swap_failed")
+    return {"pc": pc, "ok": not alarms, "alarms": alarms, "state_age_s": state_age, "ver_call_age_s": call_age,
+            "reader_ver": rd["ver"] if rd else None, "target_ver": tv or None, "swap": swap}
+
+
+@router.get("/pkt/reader/version", include_in_schema=False)
+async def pkt_reader_get(request: Request, pc: str = "", ver: str = ""):
+    mm = _m()
+    keyed = mm.check_api_key(request)
+    tenant = keyed or mm.check_session(request)
+    if not tenant:
+        raise HTTPException(status_code=401)
+    if keyed and pc and _sid_ok(pc):                    # 감독 호출만 기록(세션으로 들여다보는 건 아님)
+        with _STATE_LOCK:
+            if pc in _READERS or len(_READERS) < STATE_PCS_MAX:
+                _READERS[pc] = {"call_at": time.time(), "ver": ver[:40] if isinstance(ver, str) else ""}
+                _DIRTY.set()
+    t = await _reader_target(mm, tenant)
+    t.pop("set_at", None)
+    return JSONResponse(t)
+
+
+@router.get("/pkt/reader/health", include_in_schema=False)
+async def pkt_reader_health(request: Request, pc: str = ""):
+    """PC 별 리더 판정. pc 를 주면 그 PC 하나, 없으면 «본 적 있는 PC + 목표 pcs» 전부. X-Api-Key 또는 세션."""
+    mm = _m()
+    tenant = _auth_any(request)
+    target = await _reader_target(mm, tenant)
+    now = time.time()
+    with _STATE_LOCK:
+        if pc:
+            if not _sid_ok(pc):
+                raise _bad("pc 형식 오류")
+            names = [pc]
+        else:
+            names = sorted(set(_STATE) | set(_READERS) | {x for x in (target.get("pcs") or []) if _sid_ok(x)})
+        rows = [reader_verdict(n, target, now) for n in names]
+    return JSONResponse({"target": {k: target[k] for k in ("ver", "pcs", "set_at")}, "pcs": rows,
+                         "thresholds": {"state_stale_s": STATE_STALE_S, "supervisor_gone_s": SUPERVISOR_GONE_S, "swap_fail_s": SWAP_FAIL_S}})
 
 
 @router.post("/pkt/reader/version", include_in_schema=False)
@@ -525,7 +598,11 @@ async def pkt_reader_set(request: Request):
     if not (isinstance(pcs, list) and len(pcs) <= 100 and all(_sid_ok(x) for x in pcs)):
         raise _bad("pcs 는 PC 이름 목록(100개 이하)")
     val = {"ver": ver, "url": url, "sha256": sha.lower(), "pcs": list(pcs)}
-    await mm.set_setting(mm.ns(tenant, _READER_KEY), json.dumps(val, ensure_ascii=False))
+    old = await _reader_target(mm, tenant)
+    # set_at = 갈아끼우기 지시(ver·url·sha256)가 바뀐 서버 시각 — pcs 만 바꾸거나 같은 값을 다시 저장하면 그대로 둔다
+    changed = any(old.get(k) != val[k] for k in ("ver", "url", "sha256"))
+    set_at = time.time() if (changed or not isinstance(old.get("set_at"), (int, float))) else old["set_at"]
+    await mm.set_setting(mm.ns(tenant, _READER_KEY), json.dumps({**val, "set_at": set_at}, ensure_ascii=False))
     return JSONResponse({"ok": True, **val})
 
 
