@@ -389,7 +389,7 @@ console.log(JSON.stringify(o));
 
 _CT_FUNCS = ("esc", "sancIsFull", "escAttr", "isAcctSuf", "baseId", "nmTicketText", "nmTicketFull", "nmTicketWarn", "collectedAtDate",
              "lastDailyReset", "lastWeeklyReset", "isBeforeReset", "isSurfaceZero", "displayAbyssTime", "isAbyssZeroRed",
-             "enhStoneHtml", "renderCharTable")
+             "enhStoneHtml", "pktRosterAge", "pktRosterHtml", "renderCharTable")
 
 
 def t_js3_js10_table():

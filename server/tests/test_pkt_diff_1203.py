@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from _harness import main as M, ok, run_all, finish   # noqa: E402
 import pkt_relay as P
 
-MIN_CHECKS = 55
+MIN_CHECKS = 63
 C = TestClient(M.app, raise_server_exceptions=False)
 KEY = {"X-Api-Key": "testkey"}
 
@@ -40,8 +40,8 @@ async def t_v2():
     ok("V2-1 full → 200 {ok:true}", r.status_code == 200 and r.json() == {"ok": True}, r.text)
     j = C.get("/pkt/state/PC-01", headers=KEY).json()
     ok("V2-2 GET: 정본 칸 {pc,seq,received_at,t,pkt_age,hb_age,state,sum,sum_at,events} · state 같음 · pc 는 경로",
-       all(k in j for k in ("pc", "seq", "received_at", "t", "pkt_age", "hb_age", "state", "sum", "sum_at", "events"))
-       and j["state"] == a and j["pc"] == "PC-01" and j["seq"] == 1 and j["t"] == 1.5 and j["sum"] is None and j["events"] == [], str(j))
+       all(k in j for k in ("pc", "seq", "received_at", "t", "pkt_age", "hb_age", "state", "sum", "sum_at"))
+       and j["state"] == a and j["pc"] == "PC-01" and j["seq"] == 1 and j["t"] == 1.5 and j["sum"] is None and "events" not in j and j["events_n"] == 0, str(j))
     ok("V2-3 received_at = 서버 시계 + age_s 정수(덧붙임)", abs(j["received_at"] - time.time()) < 5 and isinstance(j["age_s"], int) and 0 <= j["age_s"] <= 3, str(j))
     b = {"x": 2, "y": {"n": 1}, "z": {"p": [1, 3]}, "k.dot": {}, "new": None, "cur": "콩란", "phase": "world"}
     r = _post("PC-01", _diff(2, 1, sets=[(["x"], 2), (["y", "n"], 1), (["z", "p"], [1, 3]), (["k.dot"], {}), (["new"], None)], dels=[["z", "q"], ["k.dot", "a/b"]]))
@@ -59,19 +59,19 @@ async def t_v2():
     ok("V2-8 신호(공통 칸만)도 seq 가 오르고 sum 은 유지", j["seq"] == 4 and j["sum"]["hp"] == 5, str(j["seq"]))
     ev = [{"e": "death", "t": 1.0, "deaths": 1}, {"e": "revive", "t": 2.0}]
     _post("PC-01", _diff(5, 4, ev=ev))
-    j = C.get("/pkt/state/PC-01", headers=KEY).json()
+    j = C.get("/pkt/state/PC-01?events=1", headers=KEY).json()
     ok("V2-9 사건은 뒤에 붙고 received_at 이 더해진다", [e["e"] for e in j["events"]] == ["death", "revive"] and all("received_at" in e for e in j["events"]), str(j["events"]))
     seq = 5
     for k in range(3):
         seq += 1
         _post("PC-01", _diff(seq, seq - 1, ev=[{"e": "phase", "t": float(k), "n": n} for n in range(100)]))
-    j = C.get("/pkt/state/PC-01", headers=KEY).json()
+    j = C.get("/pkt/state/PC-01?events=1", headers=KEY).json()
     ok("V2-10 사건은 PC 마다 최근 200개(앞에서 버림)", len(j["events"]) == 200 and j["events"][-1]["n"] == 99, str(len(j["events"])))
     seq += 1
     _post("PC-01", _diff(seq, seq - 1, ev=[{"e": "captcha_shown", "png": "A"}]))
     seq += 1
     _post("PC-01", _diff(seq, seq - 1, ev=[{"e": "captcha_shown", "png": "B"}]))
-    pngs = [e.get("png") for e in C.get("/pkt/state/PC-01", headers=KEY).json()["events"] if e["e"] == "captcha_shown"]
+    pngs = [e.get("png") for e in C.get("/pkt/state/PC-01?events=1", headers=KEY).json()["events"] if e["e"] == "captcha_shown"]
     ok("V2-11 png 는 마지막 captcha_shown 하나에만 남는다", pngs == [None, "B"], str(pngs))
     ok("V2-12 키 없음·틀림 403 · GET 키/세션 없음 401",
        [C.post("/pkt/state/PC-01", content=b"{}").status_code, C.post("/pkt/state/PC-01", content=b"{}", headers={"X-Api-Key": "no"}).status_code,
@@ -97,6 +97,38 @@ async def t_v2():
     ok("V2-16 목록: {pc,received_at,phase,cur} + age_s", r1["phase"] == "world" and r1["cur"] == "콩란" and isinstance(r1["age_s"], int) and "received_at" in r1, str(r1))
     ok("V2-17 age_s 모름 = 10^9", P._age(None) == 10 ** 9 and P._age("x") == 10 ** 9, "")
     ok("V2-18 openapi 에 /pkt 없음", not any("/pkt" in p for p in M.app.openapi().get("paths", {})), "")
+
+
+async def t_slim():
+    """2026-12-12 Railway 나가는 바이트 — 기본 응답에서 사건을 뺀다 · ?events= · ?since= · seq 표."""
+    P._STATE.clear()
+    _post("PC-30", _full(1, {"cur": "a", "chars": {"a": {"kina": {"bag": 1}}}}, ev=[{"e": "death", "t": 1.0}]))
+    _post("PC-30", _diff(2, 1, ev=[{"e": "revive", "t": 2.0}, {"e": "phase", "t": 3.0}]))
+    _post("PC-30", _diff(3, 2))
+    d = C.get("/pkt/state/PC-30", headers=KEY).json()
+    ok("SL-1 기본 응답: events 없음 · events_n 만 · state/sum 은 그대로", "events" not in d and d["events_n"] == 3 and d["state"]["cur"] == "a" and d["seq"] == 3, str(list(d)))
+    full = C.get("/pkt/state/PC-30?events=1", headers=KEY).json()
+    ok("SL-2 ?events=1 = 사건 전부 · 사건마다 seq(붙은 요청의 seq)", [(e["e"], e["seq"]) for e in full["events"]] == [("death", 1), ("revive", 2), ("phase", 2)], str(full["events"]))
+    ok("SL-3 ?events=1&since=1 = seq>1 인 새 사건만 · since=2 는 없음", [e["e"] for e in C.get("/pkt/state/PC-30?events=1&since=1", headers=KEY).json()["events"]] == ["revive", "phase"]
+       and C.get("/pkt/state/PC-30?events=1&since=2", headers=KEY).json()["events"] == [], "")
+    ok("SL-4 ?events=last = 마지막 하나", [e["e"] for e in C.get("/pkt/state/PC-30?events=last", headers=KEY).json()["events"]] == ["phase"], "")
+    u = C.get("/pkt/state/PC-30?since=3", headers=KEY).json()
+    ok("SL-5 ?since=<서버 seq> = 바뀐 게 없으면 슬림(state·sum 없음, unchanged, received_at·age_s·reader 는 있음)",
+       u.get("unchanged") is True and "state" not in u and "sum" not in u and u["seq"] == 3 and "received_at" in u and isinstance(u["age_s"], int) and "reader" in u, str(u))
+    ok("SL-6 since 가 서버 seq 와 다르면 전부(state 포함) · since 가 정수가 아니면 400",
+       "state" in C.get("/pkt/state/PC-30?since=2", headers=KEY).json() and C.get("/pkt/state/PC-30?since=zz", headers=KEY).status_code == 400, "")
+    big = C.get("/pkt/state/PC-30?events=1", headers=KEY).content
+    base = C.get("/pkt/state/PC-30", headers=KEY).content
+    for k in range(4):
+        _post("PC-30", _diff(4 + k, 3 + k, ev=[{"e": "phase", "t": float(i), "pad": "x" * 200} for i in range(50)]))
+    a = len(C.get("/pkt/state/PC-30", headers=KEY).content)
+    b = len(C.get("/pkt/state/PC-30?events=1", headers=KEY).content)
+    ok("SL-7 사건 200개일 때 기본 %dB vs ?events=1 %dB (≥ 5배 차이)" % (a, b), b > a * 5, "")
+    ok("SL-8 v1(옛 리더)로 올린 PC 도 기본 응답이 깨지지 않는다", _v1("PC-31") and C.get("/pkt/state/PC-31", headers=KEY).status_code == 200 and C.get("/pkt/state/PC-31?since=0", headers=KEY).json().get("unchanged") is True, "")
+
+
+def _v1(pc):
+    return C.post("/pkt/state?pc=" + pc, content=json.dumps({"phase": "world"}).encode(), headers=KEY).status_code == 200
 
 
 async def t_equiv():
@@ -140,10 +172,10 @@ async def t_persist():
         _post("PC-07", _full(1, {"cur": "월화", "chars": {"월화": {"level": 60}}}, ev=[{"e": "death", "t": 1.0}]))
         _post("PC-07", _diff(2, 1, sets=[(["chars", "월화", "level"], 61)], sum={"hp": 3}))
         ok("PE-1 바뀌면 DIRTY → _flush 가 파일을 쓴다", P._DIRTY.is_set() and P._flush() and os.path.isfile(P._state_file()) and not P._DIRTY.is_set(), "")
-        before = C.get("/pkt/state/PC-07", headers=KEY).json()
+        before = C.get("/pkt/state/PC-07?events=1", headers=KEY).json()
         P._STATE.clear()                                    # 재배포 = 메모리가 빈다
         ok("PE-2 재기동 가정: 비었다가 _load_state 로 복원", C.get("/pkt/state/PC-07", headers=KEY).status_code == 404 and P._load_state() == 1, "")
-        after = C.get("/pkt/state/PC-07", headers=KEY).json()
+        after = C.get("/pkt/state/PC-07?events=1", headers=KEY).json()
         ok("PE-3 seq·state·sum·events·received_at 이 그대로 복원", {k: after[k] for k in before if k != "age_s"} == {k: before[k] for k in before if k != "age_s"}
            and after["state"]["chars"]["월화"]["level"] == 61, str(after))
         r = _post("PC-07", _diff(3, 2, sets=[(["cur"], "별")]))
@@ -295,7 +327,7 @@ async def t_unknowns():
 
 
 def test_all():
-    run_all([t_v2, t_equiv, t_persist, t_reader_and_setting, t_health, t_unknowns])
+    run_all([t_v2, t_slim, t_equiv, t_persist, t_reader_and_setting, t_health, t_unknowns])
     finish("test_pkt_diff_1203", MIN_CHECKS)
 
 

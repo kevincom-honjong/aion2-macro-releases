@@ -4814,6 +4814,7 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
               <th class="px-3 py-2 cursor-pointer hover:text-white text-center">장비</th>
               <th class="px-3 py-2 cursor-pointer hover:text-white text-right" onclick="sortCharTable('gakin_kina')">각인키나 ⇅</th>
               <th class="px-3 py-2 cursor-pointer hover:text-white text-right" onclick="sortCharTable('enh_stone')">강화석 ⇅</th>
+              <th class="px-3 py-2 text-right" title="패킷 로스터 — 안 들어간 캐릭의 오드·가방 키나(ESC·캐릭 변경 창을 열 때만 갱신)">패킷 로스터</th>
               <th class="px-3 py-2 cursor-pointer hover:text-white text-right" onclick="sortCharTable('trade_kina')">거래키나 ⇅</th>
               <th class="px-3 py-2 cursor-pointer hover:text-white text-right" onclick="sortCharTable('total_kina')">창고키나 ⇅</th>
               <th class="px-3 py-2 cursor-pointer hover:text-white text-center" onclick="sortCharTable('abyss_time')">어비스 ⇅</th>
@@ -9412,6 +9413,23 @@ function enhStoneHtml(r){
   const tip = isFinite(ageD) ? ` title="읽은 지 ${ageD < 1 ? Math.max(0, Math.round(ageD * 24)) + '시간' : Math.floor(ageD) + '일'} 전"` : '';
   return `<span class="${old ? 'text-gray-500' : 'text-sky-300'}" style="${old ? 'opacity:.55' : ''}"${tip}>${n.toLocaleString()}${old ? ' ·' + Math.floor(ageD) + '일' : ''}</span>`;
 }
+// ★패킷 로스터(2026-12-12)★ — 매크로 pkt_publish 가 싣는 pkt_roster {odd, odd_bonus, kina, at(본컴 시계 초)}. 없으면 «—».
+//   ESC·캐릭 변경 창을 열 때만 갱신되므로 «나이» 를 같이 보인다(10분↑ 흐리게, 1일↑ 더 흐리게). 값이 null 이면 그 칸만 «?» (0 이 아니다).
+function pktRosterAge(at){
+  const t = Number(at);
+  if (!isFinite(t) || t <= 0) return NaN;
+  return Math.max(0, Date.now() / 1000 - t);
+}
+function pktRosterHtml(r){
+  const p = r && r.pkt_roster;
+  if (!p || typeof p !== 'object') return '<span class="text-gray-600">—</span>';
+  const num = v => (v == null || v === '' || !isFinite(Number(v))) ? '?' : Number(v).toLocaleString();
+  const age = pktRosterAge(p.at);
+  const old = isFinite(age) && age > 600;
+  const ageTxt = !isFinite(age) ? '' : age < 90 ? Math.round(age) + '초' : age < 5400 ? Math.round(age / 60) + '분' : age < 129600 ? Math.round(age / 3600) + '시간' : Math.floor(age / 86400) + '일';
+  const bonus = (p.odd_bonus != null && Number(p.odd_bonus) > 0) ? '<span class="text-gray-500" data-bonus="1">(+' + num(p.odd_bonus) + ')</span>' : '';
+  return `<span class="${old ? 'text-gray-500' : 'text-emerald-300'}" style="${old ? 'opacity:.6' : ''}" title="패킷 로스터 · ${ageTxt ? ageTxt + ' 전' : '시각 모름'}">오드 ${num(p.odd)}${bonus} · 키나 ${num(p.kina)}${ageTxt ? ' <span class="text-gray-500">' + ageTxt + '</span>' : ''}</span>`;
+}
 function aiGakinTxt(v){ const n = Number(v); return (v === '' || v == null || !isFinite(n) || n <= 0) ? '모름' : n.toLocaleString(); }
 // ★PC 번호순(2026-11-23 주인님)★ — PC-01, 02 … 숫자순, 같은 PC 안에서는 본카드 → b → c → d. 모르는 이름은 맨 뒤(이름순).
 function aiPcOrder(pc){
@@ -10770,6 +10788,7 @@ function renderCharTable() {
       <td class="px-3 py-1.5 text-center">${equipLink}</td>
       <td class="px-3 py-1.5 text-right text-emerald-400">${gakin}</td>
       <td class="px-3 py-1.5 text-right">${enhStoneHtml(r)}</td>
+      <td class="px-3 py-1.5 text-right">${pktRosterHtml(r)}</td>
       <td class="px-3 py-1.5 text-right text-orange-400">${trade}</td>
       <td class="px-3 py-1.5 text-right text-yellow-300 font-medium">${kina}</td>
       <td class="px-3 py-1.5 text-center ${isAbyssZeroRed(r) ? 'font-bold' : 'text-fuchsia-300'}"${isAbyssZeroRed(r) ? ' style="color:#f87171"' : ''}>${esc(displayAbyssTime(r))}</td>
@@ -10800,7 +10819,7 @@ function renderCharTable() {
     const pcKinaRaw = pcRows[0]?.total_kina;
     const kinaTag = pcKinaRaw ? ` <span class="text-yellow-300 text-xs font-normal ml-1">₭${Number(pcKinaRaw).toLocaleString()}</span>` : '';
     html += `<tr class="bg-gray-700/80 cursor-pointer" onclick="togglePcGroup('${pc}')">
-      <td colspan="24" class="px-3 py-2 font-bold text-gray-100"><!-- ★colspan=컬럼 수와 동기★ 회랑 열 추가 때 22 그대로라 마지막 열 위가 빈칸(사용자: "회랑 위에 아무것도 없고 짤려있다") -->
+      <td colspan="25" class="px-3 py-2 font-bold text-gray-100"><!-- ★colspan=컬럼 수와 동기★ 회랑 열 추가 때 22 그대로라 마지막 열 위가 빈칸(사용자: "회랑 위에 아무것도 없고 짤려있다") -->
         <div class="flex items-center gap-2">
           <span id="pc-arrow-${pc}">▶</span>
           <!-- ★PC 이름도 같이 키운다 (2026-08-22 주인님 지시)★
@@ -10854,6 +10873,7 @@ function renderCharTable() {
       <th class="px-3 py-1 text-center">장비</th>
       <th class="px-3 py-1 text-right">각인키나</th>
       <th class="px-3 py-1 text-right">강화석</th>
+      <th class="px-3 py-1 text-right">패킷 로스터</th>
       <th class="px-3 py-1 text-right">거래키나</th>
       <th class="px-3 py-1 text-right">창고키나</th>
       <th class="px-3 py-1 text-center">어비스</th>
@@ -15087,6 +15107,7 @@ async def get_all_characters(request: Request):
                 "gakin_kina": ch.get("gakin_kina", 0),
                 "enh_stone": ch.get("enh_stone"),          # ★2026-11-30 강화석★ 키 없음 = 모름(None) — 0 으로 바꾸지 않는다
                 "enh_stone_at": ch.get("enh_stone_at"),    # UTC "YYYY-MM-DDTHH:MM:SS"
+                "pkt_roster": ch.get("pkt_roster") if isinstance(ch.get("pkt_roster"), dict) else None,   # ★2026-12-12★ 패킷 로스터 {odd,odd_bonus,kina,at} — 캐릭 변경 창을 열 때만 갱신
                 "trade_kina": ch.get("trade_kina", 0),
                 "total_kina": total_kina,
                 # ★B-JS1 (2026-09-23)★ 단일수집(merge)으로 들어온 캐릭은 자기 시각을 갖는다 —

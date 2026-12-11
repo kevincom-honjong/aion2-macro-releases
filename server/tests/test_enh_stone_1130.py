@@ -42,9 +42,9 @@ async def t_enh():
     py = inspect.getsource(M)
     ok("ENH-1 서버 /characters 가 enh_stone·enh_stone_at 을 내보낸다(없으면 None)",
        '"enh_stone": ch.get("enh_stone")' in py and '"enh_stone_at": ch.get("enh_stone_at")' in py, "")
-    ok("ENH-2 표 머리글 «강화석» + 정렬 키, 행 셀, 그룹 colspan 24(열 수와 동기)",
-       "sortCharTable('enh_stone')" in src and "${enhStoneHtml(r)}" in src and 'colspan="24"' in src and 'colspan="23"' not in src, "")
-    ok("ENH-3 열 수 = 머리글 th 수 = 24", src.split('id="char-tbody"')[0].rsplit("<thead", 1)[1].count("<th ") == 24, str(src.split('id="char-tbody"')[0].rsplit("<thead", 1)[1].count("<th ")))
+    ok("ENH-2 표 머리글 «강화석» + 정렬 키, 행 셀, 그룹 colspan 25(열 수와 동기)",
+       "sortCharTable('enh_stone')" in src and "${enhStoneHtml(r)}" in src and 'colspan="25"' in src and 'colspan="24"' not in src, "")
+    ok("ENH-3 열 수 = 머리글 th 수 = 25", src.split('id="char-tbody"')[0].rsplit("<thead", 1)[1].count("<th ") == 25, str(src.split('id="char-tbody"')[0].rsplit("<thead", 1)[1].count("<th ")))
     import datetime as dt
     now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
     f = lambda d: (now - d).strftime("%Y-%m-%dT%H:%M:%S")

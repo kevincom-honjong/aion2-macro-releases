@@ -21,7 +21,7 @@ async def t_hdr():
     row = src[j:src.index("</tr>`;", j)]
     n_row = row.count("<td ")
     m = re.search(r'<td colspan="(\d+)" class="px-3 py-2 font-bold text-gray-100">', src)
-    ok("CTH-1 머리줄·그룹별 소머리줄·데이터 행의 열 수가 같다(24)", n_head == n_sub == n_row == 24, f"head={n_head} sub={n_sub} row={n_row}")
+    ok("CTH-1 머리줄·그룹별 소머리줄·데이터 행의 열 수가 같다(25)", n_head == n_sub == n_row == 25, f"head={n_head} sub={n_sub} row={n_row}")
     ok("CTH-2 PC 그룹 colspan = 열 수", bool(m) and int(m.group(1)) == n_head, str(m and m.group(1)))
     ok("CTH-3 머리줄 한 줄 고정 CSS(table-row · nowrap · min-width:max-content)",
        "#char-table-wrap thead tr{display:table-row}" in src and "display:table-cell;white-space:nowrap" in src and "min-width:max-content" in src, "")

@@ -1981,6 +1981,7 @@ o[k]
 object
 object-fit:contain
 odd
+odd_bonus
 odd_energy
 oe
 oe.max
@@ -2031,6 +2032,7 @@ opacity:.4
 opacity:.45
 opacity:.5
 opacity:.55
+opacity:.6
 opacity:.62
 opacity:.7
 opacity:.75
@@ -2088,6 +2090,7 @@ p.acct_names
 p.acct_servers
 p.acct_servers[n]
 p.acct_total
+p.at
 p.banned
 p.banned_slots
 p.chars
@@ -2095,9 +2098,12 @@ p.chars.length
 p.daily_progress
 p.efficiency
 p.focus
+p.kina
 p.last_active
 p.macro_live
 p.macro_version
+p.odd
+p.odd_bonus
 p.pc_id
 p.status
 p.uptime_hours
@@ -2216,6 +2222,8 @@ pid
 pid.slice
 pin_reset
 ping
+pkt_publish
+pkt_roster
 pl
 pl.cls
 pl.label
@@ -2331,6 +2339,7 @@ r.ph
 r.ph].join
 r.picked
 r.pid
+r.pkt_roster
 r.pl
 r.power_power
 r.return_scroll_count

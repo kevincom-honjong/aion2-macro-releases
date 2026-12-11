@@ -431,6 +431,8 @@ async def pkt_state_v2(request: Request, pc: str):
         except (ValueError, KeyError, TypeError, AttributeError, IndexError):
             raise _bad("v2 꼴이 아님")
         new["pc"] = pc                                   # 경로가 정본(본문 pc 는 믿지 않는다)
+        for e in new["events"][len(new["events"]) - min(len(msg.get("ev") or []), len(new["events"])):]:
+            e["seq"] = new["seq"]                        # 이번에 붙은 사건에 seq 표(읽는 쪽이 ?since= 로 새 것만 받는다) — apply 정본은 안 건드린다
         if len(json.dumps(new["state"], ensure_ascii=False)) > STATE_MERGED_MAX:
             raise _bad("합친 표가 너무 큼", 413)
         _STATE[pc] = new
@@ -471,16 +473,32 @@ async def pkt_state_list(request: Request):
 
 
 @router.get("/pkt/state/{pc}", include_in_schema=False)
-async def pkt_state_get(request: Request, pc: str):
+async def pkt_state_get(request: Request, pc: str, events: str = "", since: str = ""):
+    """★Railway 나가는 바이트(2026-12-12)★ 기본 응답에서 사건(events, 200개 ≈ 44KB)을 뺀다.
+    ?events=1 = 사건 전부 · ?events=last = 마지막 하나 · ?since=<seq> = 그 seq 보다 새 사건만(events 와 같이 쓸 때) ·
+    ?since=<seq> 가 서버의 seq 와 같으면(바뀐 게 없으면) state·sum 도 빼고 {pc,seq,received_at,age_s,unchanged:true,reader} 만 준다."""
     tenant = _auth_any(request)
     if not _sid_ok(pc):
         raise _bad("pc 형식 오류")
+    try:
+        since_n = int(since) if since != "" else None
+    except ValueError:
+        raise _bad("since 는 정수")
     with _STATE_LOCK:
         v = _STATE.get(pc)
         if not v:
             raise HTTPException(status_code=404)
-        out = {k: v.get(k) for k in ("pc", "seq", "received_at", "t", "pkt_age", "hb_age", "state", "sum", "sum_at")}
-        out["events"] = list(v.get("events", []))
+        unchanged = since_n is not None and since_n == v.get("seq")
+        keys = ("pc", "seq", "received_at") if unchanged else ("pc", "seq", "received_at", "t", "pkt_age", "hb_age", "state", "sum", "sum_at")
+        out = {k: v.get(k) for k in keys}
+        evs = v.get("events", [])
+        out["events_n"] = len(evs)
+        if events in ("1", "true", "all"):
+            out["events"] = [] if unchanged else [e for e in evs if since_n is None or (isinstance(e.get("seq"), int) and e["seq"] > since_n)]
+        elif events == "last":
+            out["events"] = evs[-1:] if not unchanged else []
+    if unchanged:
+        out["unchanged"] = True
     out["age_s"] = _age(out["received_at"])             # 덧붙임(정본 칸 아님) — 서버 지금 − received_at, 모름 10^9
     out["reader"] = reader_verdict(pc, await _reader_target(_m(), tenant), time.time())   # 덧붙임 — 리더 무소식 판정
     return JSONResponse(out)
