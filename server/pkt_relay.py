@@ -472,11 +472,29 @@ async def pkt_state_list(request: Request):
     return JSONResponse({"pcs": rows})
 
 
+_SLIM: dict = {}      # (pc, events모드) → {"h": 슬림 본문 해시, "seq": 그 해시를 처음 본 서버 seq} — 메모리뿐(재부팅이면 한 번 전부 준다)
+
+
+def _slim_unchanged(pc: str, events: str, since_n, v: dict, st_out) -> bool:
+    """슬림 본문(state·sum·마지막 사건)이 since 이후 안 바뀌었나. 해시를 처음 본 seq 가 since 이하면 안 바뀐 것."""
+    import hashlib
+    last = (v.get("events") or [None])[-1] if events == "last" else None
+    h = hashlib.sha1(json.dumps([st_out, v.get("sum"), last], sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
+    k = (pc, "last" if events == "last" else "")
+    cur = _SLIM.get(k)
+    if cur is None or cur["h"] != h:
+        _SLIM[k] = {"h": h, "seq": v.get("seq")}
+        return False
+    return since_n is not None and isinstance(v.get("seq"), int) and since_n >= cur["seq"]
+
+
 @router.get("/pkt/state/{pc}", include_in_schema=False)
-async def pkt_state_get(request: Request, pc: str, events: str = "", since: str = ""):
+async def pkt_state_get(request: Request, pc: str, events: str = "", since: str = "", chars: str = ""):
     """★Railway 나가는 바이트(2026-12-12)★ 기본 응답에서 사건(events, 200개 ≈ 44KB)을 뺀다.
     ?events=1 = 사건 전부 · ?events=last = 마지막 하나 · ?since=<seq> = 그 seq 보다 새 사건만(events 와 같이 쓸 때) ·
-    ?since=<seq> 가 서버의 seq 와 같으면(바뀐 게 없으면) state·sum 도 빼고 {pc,seq,received_at,age_s,unchanged:true,reader} 만 준다."""
+    ?since=<seq> 가 서버의 seq 와 같으면(바뀐 게 없으면) state·sum 도 빼고 {pc,seq,received_at,age_s,unchanged:true,reader} 만 준다.
+    ?chars=cur = state.chars 에서 state.cur 의 항목만(cur 모르면 {}) — 이때 «바뀜» 은 슬림 본문(state·sum·마지막 사건) 해시로 가른다
+    (다른 캐릭 변화·t/pkt_age/hb_age 는 안 센다 — 신선도는 received_at·age_s 가 준다)."""
     tenant = _auth_any(request)
     if not _sid_ok(pc):
         raise _bad("pc 형식 오류")
@@ -488,9 +506,21 @@ async def pkt_state_get(request: Request, pc: str, events: str = "", since: str 
         v = _STATE.get(pc)
         if not v:
             raise HTTPException(status_code=404)
-        unchanged = since_n is not None and since_n == v.get("seq")
+        slim = chars == "cur"
+        st_out = v.get("state")
+        if slim and isinstance(st_out, dict):
+            ch = st_out.get("chars")
+            cur_n = st_out.get("cur")
+            st_out = dict(st_out)
+            st_out["chars"] = {cur_n: ch[cur_n]} if isinstance(ch, dict) and isinstance(cur_n, str) and cur_n in ch else {}
+        if slim:
+            unchanged = _slim_unchanged(pc, events, since_n, v, st_out)
+        else:
+            unchanged = since_n is not None and since_n == v.get("seq")
         keys = ("pc", "seq", "received_at") if unchanged else ("pc", "seq", "received_at", "t", "pkt_age", "hb_age", "state", "sum", "sum_at")
         out = {k: v.get(k) for k in keys}
+        if slim and "state" in out:
+            out["state"] = st_out
         evs = v.get("events", [])
         out["events_n"] = len(evs)
         if events in ("1", "true", "all"):

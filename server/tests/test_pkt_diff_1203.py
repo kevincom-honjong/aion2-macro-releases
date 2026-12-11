@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from _harness import main as M, ok, run_all, finish   # noqa: E402
 import pkt_relay as P
 
-MIN_CHECKS = 63
+MIN_CHECKS = 71
 C = TestClient(M.app, raise_server_exceptions=False)
 KEY = {"X-Api-Key": "testkey"}
 
@@ -129,6 +129,32 @@ async def t_slim():
 
 def _v1(pc):
     return C.post("/pkt/state?pc=" + pc, content=json.dumps({"phase": "world"}).encode(), headers=KEY).status_code == 200
+
+
+async def t_chars_cur():
+    """2026-12-12 ?chars=cur — 현재 캐릭 항목만 · 슬림 본문 기준 unchanged."""
+    P._STATE.clear(); P._SLIM.clear()
+    _post("PC-32", _full(1, {"cur": "a", "chars": {"a": {"kina": {"bag": 1}}, "b": {"kina": {"bag": 2}}, "c": {"x": 1}}, "phase": "world"}))
+    u = "/pkt/state/PC-32?chars=cur&events=last"
+    d = C.get(u, headers=KEY).json()
+    ok("CC-1 chars=cur: chars 에 cur 항목만 · 나머지(phase·cur)는 그대로", list(d["state"]["chars"]) == ["a"] and d["state"]["phase"] == "world" and d["state"]["cur"] == "a", str(d["state"]))
+    ok("CC-2 chars 없이는 전부 그대로", list(C.get("/pkt/state/PC-32", headers=KEY).json()["state"]["chars"]) == ["a", "b", "c"], "")
+    d = C.get(u + "&since=1", headers=KEY).json()
+    ok("CC-3 첫 관측 직후 since=seq → unchanged(슬림)", d.get("unchanged") is True and "state" not in d, str(d)[:200])
+    _post("PC-32", _diff(2, 1, sets=[(["chars","b","kina","bag"], 99)]))
+    d = C.get(u + "&since=1", headers=KEY).json()
+    ok("CC-4 다른 캐릭(b)만 바뀌면 seq 는 올랐어도 unchanged", d.get("unchanged") is True and d["seq"] == 2, str(d)[:200])
+    _post("PC-32", _diff(3, 2, sets=[(["chars","a","kina","bag"], 7)]))
+    d = C.get(u + "&since=2", headers=KEY).json()
+    ok("CC-5 현재 캐릭(a)이 바뀌면 전부 + 새 값", "unchanged" not in d and d["state"]["chars"]["a"]["kina"]["bag"] == 7, str(d)[:200])
+    d = C.get(u + "&since=3", headers=KEY).json()
+    ok("CC-6 그 뒤 다시 since=3 → unchanged", d.get("unchanged") is True, "")
+    _post("PC-32", _diff(4, 3, sets=[(["cur"], "zz")]))
+    d = C.get(u, headers=KEY).json()
+    ok("CC-7 cur 가 chars 에 없으면 chars={}", d["state"]["chars"] == {} and d["state"]["cur"] == "zz", str(d["state"]))
+    _post("PC-32", _diff(5, 4, ev=[{"e": "death", "t": 1.0}]))
+    d = C.get(u + "&since=4", headers=KEY).json()
+    ok("CC-8 events=last 일 때 새 사건이 오면 바뀐 것", "unchanged" not in d and d["events"][-1]["e"] == "death", str(d)[:200])
 
 
 async def t_equiv():
@@ -327,7 +353,7 @@ async def t_unknowns():
 
 
 def test_all():
-    run_all([t_v2, t_slim, t_equiv, t_persist, t_reader_and_setting, t_health, t_unknowns])
+    run_all([t_v2, t_slim, t_chars_cur, t_equiv, t_persist, t_reader_and_setting, t_health, t_unknowns])
     finish("test_pkt_diff_1203", MIN_CHECKS)
 
 
