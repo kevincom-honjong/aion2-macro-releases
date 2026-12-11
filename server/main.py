@@ -15302,7 +15302,7 @@ async def dl_asset(tok: str, asset: str, request: Request):
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers={"ETag": etag})
     _who = f"{_client_ip(request)} {(request.headers.get('user-agent') or '-')[:36]}"
-    if DL_REDIRECT and request.method == "GET" and GHR.GH_READ_TOKEN:
+    if DL_REDIRECT and request.method == "GET":
         _l = _DL_LOC.get(asset)
         if not _l or _l[1] < time.time():
             _loc = await asyncio.to_thread(GHR.redirect_location, asset)

@@ -100,17 +100,23 @@ def redirect_location(asset: str, timeout: float = 15.0) -> str | None:
     비공개 저장소라도 에셋 API(Accept: octet-stream)는 302 로 objects.githubusercontent 의 서명 주소(수 분짜리)를 준다 —
     토큰은 이 호출에만 싣고 클라이언트에는 서명 주소(토큰 없음)만 나간다. 못 구하면 None → 호출쪽이 예전처럼 흘려보낸다.
     exe(macro-/rental-) 만 — updater.exe 는 contents API 라 302 가 아니다."""
-    if not GH_READ_TOKEN or not re.match(r"^(?:macro|rental)-.+\.exe$", asset):
+    m = re.match(r"^(?:macro|rental)-(.+)\.exe$", asset)
+    if not m:
         return None
     try:
         with httpx.Client(follow_redirects=False, timeout=timeout) as c:
-            au = _release_asset_url(c, asset, timeout=timeout)
-            if not au:
-                return None
-            r = c.get(au, headers=gh_headers(au, {"Accept": "application/octet-stream"}))
-            loc = r.headers.get("location", "")
-            if r.status_code in (301, 302, 303, 307, 308) and loc.startswith("https://")                     and (urllib.parse.urlsplit(loc).hostname or "").lower().endswith(".githubusercontent.com"):
-                return loc
+            tries = []
+            if GH_READ_TOKEN:                                   # 비공개일 때의 길(에셋 API)
+                au = _release_asset_url(c, asset, timeout=timeout)
+                if au:
+                    tries.append((au, {"Accept": "application/octet-stream"}))
+            pub = f"https://github.com/{REPO}/releases/download/v{m.group(1)}/{asset}"
+            tries.append((pub, {}))                             # 공개 저장소(2026-12-12 실측: 익명 302)면 토큰 없이도 된다
+            for u, h in tries:
+                r = c.get(u, headers=gh_headers(u, h))
+                loc = r.headers.get("location", "")
+                if r.status_code in (301, 302, 303, 307, 308) and loc.startswith("https://")                         and (urllib.parse.urlsplit(loc).hostname or "").lower().endswith(".githubusercontent.com"):
+                    return loc
     except (httpx.HTTPError, ValueError):
         pass
     return None

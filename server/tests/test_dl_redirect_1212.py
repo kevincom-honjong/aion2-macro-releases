@@ -12,18 +12,21 @@ from fastapi.testclient import TestClient
 from _harness import main, ok, run_all, finish   # noqa: E402
 import gh_relay as GHR                              # noqa: E402
 
-MIN_CHECKS = 12
+MIN_CHECKS = 14
 C = TestClient(main.app, raise_server_exceptions=False, follow_redirects=False)
 EXE = b"MZ-x" * 100
 SHA = hashlib.sha256(EXE).hexdigest()
 ASSET = "macro-1.1.1013.exe"
 SIGNED = "https://release-assets.githubusercontent.com/github-production-release-asset/1?sig=abc"
 LOG = []
+PUB_STATUS = 404
 
 
 def _transport(api_status=302, loc=SIGNED):
     def h(req: httpx.Request):
         LOG.append((req.url.host, req.headers.get("authorization")))
+        if req.url.path.endswith("/download/v1.1.1013/" + ASSET):      # 공개 길(익명)
+            return httpx.Response(PUB_STATUS, headers={"location": SIGNED} if PUB_STATUS == 302 else {})
         if req.url.path.endswith("/releases/tags/v1.1.1013"):
             return httpx.Response(200, json={"assets": [{"name": ASSET, "url": "https://api.github.com/repos/x/y/releases/assets/9"}]})
         if req.url.path.endswith("/releases/assets/9"):
@@ -48,7 +51,14 @@ def t_redirect():
         ok("DR-3 Location 이 githubusercontent 가 아니면 안 따른다(None)", GHR.redirect_location(ASSET) is None, "")
         GHR.httpx.Client = lambda **kw: real(transport=_transport(api_status=200, loc=None), **kw)
         ok("DR-4 302 가 아니면 None", GHR.redirect_location(ASSET) is None, "")
-        ok("DR-5 updater.exe·토큰 없음 = None(흘려보냄 유지)", GHR.redirect_location("updater.exe") is None, "")
+        ok("DR-5 updater.exe = None(흘려보냄 유지)", GHR.redirect_location("updater.exe") is None, "")
+        global PUB_STATUS
+        PUB_STATUS = 302; GHR.GH_READ_TOKEN = ""; LOG.clear()
+        GHR.httpx.Client = lambda **kw: real(transport=_transport(api_status=500, loc=None), **kw)
+        ok("DR-5b 토큰 없어도 공개 저장소면 익명 302 의 서명 주소(Authorization 없음)", GHR.redirect_location(ASSET) == SIGNED and not any(a for h, a in LOG), str(LOG))
+        PUB_STATUS = 404
+        ok("DR-5c 공개 길도 404(비공개로 바뀜)면 None → 흘려보냄", GHR.redirect_location(ASSET) is None, "")
+        GHR.GH_READ_TOKEN = "ghp_TEST_do_not_leak"
         GHR.httpx.Client = lambda **kw: real(transport=_transport(), **kw)
         main._DL_LOC.clear(); main._EGRESS["dl"].clear()
         r = C.get(path, headers={"user-agent": "python-requests/2.31"})
