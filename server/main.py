@@ -1849,7 +1849,7 @@ app.add_middleware(_GzipJsonMiddleware)
 #   Railway 청구는 경로별로 안 나눠 준다 → 앱이 소켓에 넘기는 바이트를 경로 묶음별로 센다(HTTP 본문 · WS 보낸 글자).
 #   gzip 은 앱 안에서 하므로 센 값 = 압축 뒤 · WS permessage-deflate(uvicorn) 는 그 뒤라 WS 는 실제보다 크게 잡힐 수 있다.
 #   읽기 = GET /diag/egress (main 세션). 값은 부팅 뒤 누적 — 비율은 uptime 으로 나눈다.
-_EGRESS: dict = {"since": time.time(), "route": {}, "img": {}, "img_ip": {}, "check_offer": {}, "out": {}}
+_EGRESS: dict = {"since": time.time(), "route": {}, "img": {}, "img_ip": {}, "check_offer": {}, "out": {}, "dl": {}, "pkt": {}}
 _EGRESS_KEYS_MAX = 400
 
 
@@ -1864,6 +1864,8 @@ def _egress_key(path: str) -> str:
         return "/" + p[0] + "/" + p[1]
     if p[0] == "bugs" and len(p) >= 2 and p[1] == "image":
         return "/bugs/image/*"
+    if p[0] == "pkt" and len(p) >= 2:                 # 2026-12-12 — state/unknowns/reader 를 갈라 본다(한 묶음이면 누가 많은지 안 보인다)
+        return "/pkt/" + p[1]
     if p[0] == "ws":
         return "/ws/" + p[1] if len(p) >= 2 else "/ws"
     return "/" + p[0] + ("/*" if len(p) > 1 else "")
@@ -1892,6 +1894,11 @@ class _EgressMiddleware:
             return await self.app(scope, receive, send)
         key = ("WS " if typ == "websocket" else "") + _egress_key(scope.get("path") or "/")
         tot = [0]
+        _pk = None
+        if typ == "http" and (scope.get("path") or "").startswith("/pkt/"):   # ★2026-12-12★ /pkt 는 누가(IP·UA)·무엇을(메서드·종류) 부르는지 센다
+            _h = {k: v for k, v in scope.get("headers") or ()}
+            _ip = (_h.get(b"x-forwarded-for", b"").split(b",")[0].strip().decode("latin-1") or (scope.get("client") or ("-",))[0])
+            _pk = f"{scope.get('method')} {key} {_ip} {_h.get(b'user-agent', b'-').decode('latin-1')[:36]}"
 
         async def _send(m):
             t = m.get("type")
@@ -1910,6 +1917,8 @@ class _EgressMiddleware:
             await self.app(scope, receive, _send)
         finally:
             _egress_add("route", key, tot[0])
+            if _pk:
+                _egress_add("pkt", _pk, tot[0])
 
 
 app.add_middleware(_EgressMiddleware)
@@ -3260,7 +3269,7 @@ async def diag_egress(request: Request):
             "usd_per_month_at_0.05": round(tot * 86400 * 30 / up / 1e9 * 0.05, 2),
             "route": _top(_EGRESS["route"], 30), "img": _top(_EGRESS["img"]),
             "img_ip_capped": _IMG_CAP_HITS, "check_offer": _top(_EGRESS["check_offer"]),
-            "out": _top(_EGRESS["out"]),
+            "out": _top(_EGRESS["out"]), "dl": _top(_EGRESS["dl"], 30), "pkt": _top(_EGRESS["pkt"], 30),
             "ws_clients": [dict(manager.meta.get(id(w)) or {}, tenant=t,
                                 age_s=int(time.time() - (manager.meta.get(id(w)) or {}).get("at", time.time())))
                            for w, t in list(manager.active)],
@@ -15149,6 +15158,11 @@ _GH_CDN = _GH_RAW
 #   되돌리는 손잡이: Railway env DL_RELAY=0 → 옛 GitHub 주소(공개 저장소일 때만 된다).
 import gh_relay as GHR                                     # noqa: E402
 DL_RELAY = os.getenv("DL_RELAY", "1").strip() != "0"
+# ★2026-12-12 Railway 나가는 바이트★ /dl 은 월 22~43GB 로 가장 컸다(exe 85MB 를 서버가 흘려보냄). 토큰이 있으면 GitHub 의 서명된
+#   단기 주소로 302 — 클라이언트(requests)는 따라간다. 끄는 손잡이: Railway env DL_REDIRECT=0 · 못 구하면 예전처럼 흘려보낸다.
+DL_REDIRECT = os.getenv("DL_REDIRECT", "1").strip() != "0"
+_DL_LOC: dict = {}                                            # asset → (서명 주소, 만료 시각) — 24대가 한 번에 와도 API 는 한 번
+DL_LOC_TTL_S = 90
 DL_CACHE_DIR = os.getenv("DL_CACHE_DIR") or os.path.join(VOLUME_DIR, "dlcache")
 _DL_INFLIGHT: dict = {}     # (asset, sha) → 채우는 Task 하나 — 기다리는 요청은 스레드를 안 잡고 이것만 await(반증 M2)
 _DL_FAIL: dict = {}         # (asset, sha) → 이 시각까지 다시 안 시도(실패 60초 캐시 — 24대가 차례로 GitHub 을 다시 두드리지 않게)
@@ -15287,7 +15301,17 @@ async def dl_asset(tok: str, asset: str, request: Request):
     etag = f'"{sha}"'
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers={"ETag": etag})
+    _who = f"{_client_ip(request)} {(request.headers.get('user-agent') or '-')[:36]}"
+    if DL_REDIRECT and request.method == "GET" and GHR.GH_READ_TOKEN:
+        _l = _DL_LOC.get(asset)
+        if not _l or _l[1] < time.time():
+            _loc = await asyncio.to_thread(GHR.redirect_location, asset)
+            _l = _DL_LOC[asset] = (_loc, time.time() + DL_LOC_TTL_S) if _loc else (None, time.time() + 15)   # 못 구해도 15초는 다시 안 묻는다
+        if _l[0]:
+            _egress_add("dl", f"redirect {asset} {_who}", 0)
+            return Response(status_code=302, headers={"Location": _l[0], "Cache-Control": "no-store"})
     path, why = await _dl_get(asset, sha)
+    _egress_add("dl", f"stream {asset} {_who}", 0)
     if not path:
         print(f"[dl] {asset} 못 구함: {why}", flush=True)
         raise HTTPException(status_code=502, detail="원본을 가져오지 못했습니다 — 잠시 뒤 다시")

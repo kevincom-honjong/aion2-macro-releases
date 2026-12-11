@@ -24,6 +24,7 @@ from _harness import main, ok, run_all, finish   # noqa: E402
 import gh_relay as GHR                              # noqa: E402
 
 MIN_CHECKS = 55
+main.DL_REDIRECT = False   # 기존 시험은 흘려보내기 경로를 본다 — 302 경로는 test_dl_redirect_1212.py
 C = TestClient(main.app, raise_server_exceptions=False, follow_redirects=False)
 EXE = b"MZ-fake-macro-exe-" * 1000
 UPD = b"MZ-fake-updater-" * 500

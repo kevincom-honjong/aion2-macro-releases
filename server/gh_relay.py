@@ -95,6 +95,27 @@ def _release_asset_url(client: httpx.Client, asset: str, timeout: float = 20.0) 
     return None
 
 
+def redirect_location(asset: str, timeout: float = 15.0) -> str | None:
+    """★Railway 나가는 바이트(2026-12-12)★ 서버가 exe 를 흘려보내지 않고 GitHub 의 ★서명된 단기 주소★ 로 돌려보낸다.
+    비공개 저장소라도 에셋 API(Accept: octet-stream)는 302 로 objects.githubusercontent 의 서명 주소(수 분짜리)를 준다 —
+    토큰은 이 호출에만 싣고 클라이언트에는 서명 주소(토큰 없음)만 나간다. 못 구하면 None → 호출쪽이 예전처럼 흘려보낸다.
+    exe(macro-/rental-) 만 — updater.exe 는 contents API 라 302 가 아니다."""
+    if not GH_READ_TOKEN or not re.match(r"^(?:macro|rental)-.+\.exe$", asset):
+        return None
+    try:
+        with httpx.Client(follow_redirects=False, timeout=timeout) as c:
+            au = _release_asset_url(c, asset, timeout=timeout)
+            if not au:
+                return None
+            r = c.get(au, headers=gh_headers(au, {"Accept": "application/octet-stream"}))
+            loc = r.headers.get("location", "")
+            if r.status_code in (301, 302, 303, 307, 308) and loc.startswith("https://")                     and (urllib.parse.urlsplit(loc).hostname or "").lower().endswith(".githubusercontent.com"):
+                return loc
+    except (httpx.HTTPError, ValueError):
+        pass
+    return None
+
+
 def upstreams(client: httpx.Client, asset: str, api_timeout: float = 20.0) -> list:
     """(이름, 주소, 헤더) 순서대로. 토큰이 있으면 인증 경로가 먼저, 없으면 공개 경로(공개일 동안)."""
     out = []
